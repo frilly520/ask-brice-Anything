@@ -83,20 +83,24 @@ const QUICK_PROMPTS = [
 ];
 
 const PLACEHOLDERS = [
-    "What's on your mind?",
-    "Hit me with it.",
-    "What's your bullshit today?",
+    "What the fuck do you want?",
+    "What'd you fuck up now?",
+    "What?!?",
     "Give me the situation...",
-    "What needs a reality check?",
-    "What's broken now?"
+    "Spit it out.",
+    "What broke this time?",
+    "Let's hear it.",
+    "What mess are we cleaning up today?"
 ];
 
 const THINKING_MESSAGES = [
+    "Sorting your mistakes...",
+    "Unfucking your problems...",
     "Rolling my eyes...",
+    "Scanning for excuses...",
+    "Untangling this shit...",
     "Trying to care...",
-    "Hold your horses...",
-    "Processing your bullshit...",
-    "Scanning for excuses..."
+    "Finding where you went wrong..."
 ];
 
 // DOM References
