@@ -1526,3 +1526,117 @@ textarea#prompt {
         font-size: 12px;
     }
 }
+
+/* ================= UI CLEANUP (2026-11-29) =================
+   Header was overflowing on phones: Sign In wrapped to two lines and the
+   gear button was pushed half off-screen. Hero + starter cards tightened
+   on small screens so more of the app fits above the composer. */
+.header {
+    gap: 8px;
+}
+.headerTitle {
+    min-width: 0;
+}
+.headerRight {
+    flex-shrink: 0;
+}
+.headerAuthBadge {
+    white-space: nowrap;
+    flex-shrink: 0;
+}
+#headerAuthText {
+    white-space: nowrap;
+}
+
+@media (max-width: 640px) {
+    .header {
+        height: 56px;
+        padding: 0 8px;
+        gap: 6px;
+    }
+    .headerLeft, .headerRight {
+        gap: 6px;
+    }
+    .iconButton {
+        width: 34px;
+        height: 34px;
+        font-size: 18px;
+    }
+    .headerLogoWrap {
+        width: 32px;
+        height: 32px;
+        border-radius: 8px;
+    }
+    .logoText {
+        font-size: 13px;
+        letter-spacing: 0.8px;
+    }
+    .liveTalkButton {
+        padding: 6px 10px;
+        font-size: 11.5px;
+    }
+    .headerAuthBadge {
+        padding: 4px 9px;
+        font-size: 11px;
+    }
+    .headerUserAvatar {
+        width: 18px;
+        height: 18px;
+    }
+
+    /* Hero: smaller, tighter, so the starter cards get room */
+    .welcomeScreen {
+        padding: 12px 14px;
+    }
+    .welcomeLogoCard {
+        width: 72px;
+        height: 72px;
+        border-radius: 18px;
+        margin-bottom: 12px;
+    }
+    .welcomeScreen h1 {
+        font-size: 23px;
+        letter-spacing: 1px;
+        margin-bottom: 4px;
+    }
+    .welcomeScript {
+        font-size: 18px;
+        margin-bottom: 4px;
+    }
+    .welcomeSubtitle {
+        font-size: 13px;
+        margin-bottom: 16px;
+    }
+
+    /* Starter cards: compact horizontal rows instead of tall blocks */
+    .starterPrompts {
+        gap: 8px;
+    }
+    .starterCard {
+        display: grid;
+        grid-template-columns: 30px 1fr;
+        column-gap: 10px;
+        align-items: center;
+        padding: 10px 12px;
+        border-radius: 12px;
+    }
+    .starterIcon {
+        grid-row: 1 / span 2;
+        font-size: 19px;
+        margin-bottom: 0;
+        text-align: center;
+    }
+    .starterTitle {
+        margin-bottom: 2px;
+    }
+    .starterDesc {
+        font-size: 11.5px;
+    }
+}
+
+@media (max-width: 400px) {
+    /* Very narrow phones: drop the header logo tile, keep the wordmark */
+    .headerLogoWrap {
+        display: none;
+    }
+}
