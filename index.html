@@ -284,6 +284,13 @@
                 <summary>🎨 Customize Avatar</summary>
                 <div class="advancedSettingsBody">
                     <div class="settingGroup">
+                        <label for="avatarStyleSelect">AVATAR STYLE</label>
+                        <select id="avatarStyleSelect" class="selectInput">
+                            <option value="character">Character (cartoon guy)</option>
+                            <option value="human">Human (realistic drawn)</option>
+                        </select>
+                    </div>
+                    <div class="settingGroup">
                         <label>SKIN TONE</label>
                         <div id="skinSwatches" class="avatarSwatchRow"></div>
                     </div>
@@ -306,6 +313,15 @@
                                 <option value="seventies">Thick 70s Frames</option>
                             </select>
                         </div>
+                    </div>
+                    <div class="settingGroup">
+                        <label for="facialHairSelect">FACIAL HAIR</label>
+                        <select id="facialHairSelect" class="selectInput">
+                            <option value="none">None</option>
+                            <option value="toothbrush">Toothbrush Mustache</option>
+                            <option value="mustache">Mustache</option>
+                            <option value="beard">Beard</option>
+                        </select>
                     </div>
                     <div class="settingGroup">
                         <label>HAIR COLOR</label>
@@ -336,6 +352,7 @@
                         </div>
                     </div>
                     <div class="modalActionsFooter">
+                        <button id="avatarLuxBtn" class="secondaryButton" type="button">⭐ Make Him Lux</button>
                         <button id="avatarResetBtn" class="secondaryButton" type="button">Reset Avatar</button>
                     </div>
                 </div>

@@ -20,19 +20,48 @@
     /* ---------------- Avatar state ---------------- */
     const SKIN_TONES = ["#ffe0bd", "#f1c27d", "#e0ac69", "#c68642", "#8d5524", "#5c3836"];
     const HAIR_COLORS = ["#111111", "#3b2a1a", "#7a4a21", "#b5521c", "#c0c0c0", "#ffd700"];
-    const SHIRT_COLORS = ["#ff3b30", "#202227", "#2589ff", "#2e9e5b", "#ffd700", "#7a3cff"];
-    const BG_COLORS = ["#151619", "#202227", "#2a1517", "#0f2a3a", "#3a2f10", "#101010"];
+    const SHIRT_COLORS = ["#00a3ff", "#202227", "#2589ff", "#2e9e5b", "#ffd700", "#7a3cff", "#f2f2f2"];
+    const BG_COLORS = ["#151619", "#202227", "#0e2438", "#0f2a3a", "#3a2f10", "#101010"];
 
     const avatarDefaults = {
+        style: "character",      // character | human (realistic drawn)
         skin: SKIN_TONES[2],
         hairStyle: "flat",       // none | flat | mohawk | mullet
         hairColor: HAIR_COLORS[0],
         glasses: "none",         // none | round | square | seventies
+        facialHair: "none",      // none | toothbrush | mustache | beard
         shirt: SHIRT_COLORS[0],
         background: BG_COLORS[0],
         expression: "flat",      // flat | grin
         useLogo: false
     };
+
+    // One-tap Lux look: black mullet, thick 70s frames, toothbrush
+    // mustache, white tank, flat expression, human style.
+    const LUX_PRESET = {
+        style: "human",
+        skin: SKIN_TONES[1],
+        hairStyle: "mullet",
+        hairColor: "#111111",
+        glasses: "seventies",
+        facialHair: "toothbrush",
+        shirt: "#f2f2f2",
+        background: "#101010",
+        expression: "flat",
+        useLogo: false
+    };
+
+    // Lighten (positive pct) or darken a #rrggbb colour for shading.
+    function shade(hex, pct) {
+        const n = parseInt(hex.slice(1), 16);
+        let r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+        const t = pct < 0 ? 0 : 255;
+        const p = Math.abs(pct) / 100;
+        r = Math.round((t - r) * p) + r;
+        g = Math.round((t - g) * p) + g;
+        b = Math.round((t - b) * p) + b;
+        return "#" + ((1 << 24) + (r << 16) + (g << 8) + b).toString(16).slice(1);
+    }
 
     let avatarState = { ...avatarDefaults };
     try {
@@ -121,6 +150,20 @@
         }
     }
 
+    function facialHairLayer() {
+        const c = avatarState.hairColor;
+        switch (avatarState.facialHair) {
+            case "toothbrush":
+                return `<rect x="92" y="112" width="16" height="6" rx="2" fill="${c}"/>`;
+            case "mustache":
+                return `<path d="M84,114 Q100,108 116,114 Q108,120 100,117 Q92,120 84,114 Z" fill="${c}"/>`;
+            case "beard":
+                return `<path d="M68,100 Q70,142 100,146 Q130,142 132,100 Q130,128 100,130 Q70,128 68,100 Z" fill="${c}" opacity="0.92"/>`;
+            default:
+                return "";
+        }
+    }
+
     function renderAvatar() {
         if (!els.avatarStage) return;
         if (avatarState.useLogo) {
@@ -128,6 +171,7 @@
             return;
         }
         const s = avatarState;
+        if (s.style === "human") { renderHumanAvatar(); return; }
         els.avatarStage.innerHTML = `
         <svg id="liveAvatarSvg" viewBox="0 0 200 200" width="200" height="200" role="img" aria-label="Brice avatar">
             <rect x="0" y="0" width="200" height="200" fill="${s.background}"/>
@@ -147,15 +191,123 @@
                 <rect id="mouthFlat" x="88" y="121" width="24" height="3" rx="1.5" fill="#7a3b2e" style="display:${s.expression === "flat" ? "" : "none"}"/>
                 <ellipse id="mouthOpen" cx="100" cy="124" rx="9" ry="2" fill="#5e2318" style="display:none"/>
             </g>
+            ${facialHairLayer()}
             ${glassesLayer()}
+        </svg>`;
+    }
+
+    /* =====================================================
+       HUMAN AVATAR (realistic drawn, gradient-shaded SVG)
+       Same customizer state, same mouth/blink ids as the
+       cartoon guy, so the call animation drives both.
+    ===================================================== */
+    function renderHumanAvatar() {
+        const s = avatarState;
+        const skinL = shade(s.skin, 22), skinD = shade(s.skin, -16), skinDD = shade(s.skin, -30);
+        const hairD = shade(s.hairColor, -25);
+        const lip = "#96564a", lipD = "#7c443b";
+
+        const hairBack = s.hairStyle === "mullet"
+            ? `<path d="M58,52 L56,158 Q100,176 144,158 L142,52 Q100,30 58,52 Z" fill="url(#hHair)"/>` : "";
+        let hairTop = "";
+        if (s.hairStyle === "flat" || s.hairStyle === "mullet") {
+            hairTop = `<path d="M63,74 Q60,30 100,28 Q140,30 137,74 Q128,50 108,47 Q84,45 63,74 Z" fill="url(#hHair)"/>
+                       <path d="M74,44 Q90,34 108,36 M84,38 Q100,32 118,37" stroke="rgba(255,255,255,0.13)" stroke-width="2" fill="none" stroke-linecap="round"/>`;
+        } else if (s.hairStyle === "mohawk") {
+            hairTop = `<path d="M63,74 Q60,32 100,30 Q140,32 137,74 Q128,52 108,49 Q84,47 63,74 Z" fill="url(#hHair)" opacity="0.3"/>
+                       <path d="M88,50 L90,10 Q100,4 110,10 L112,50 Q100,44 88,50 Z" fill="url(#hHair)"/>`;
+        }
+
+        let facial = "";
+        if (s.facialHair === "toothbrush") {
+            facial = `<rect x="91" y="117" width="18" height="7" rx="2.5" fill="${s.hairColor}"/>`;
+        } else if (s.facialHair === "mustache") {
+            facial = `<path d="M82,120 Q100,112 118,120 Q110,127 100,123 Q90,127 82,120 Z" fill="${s.hairColor}"/>`;
+        } else if (s.facialHair === "beard") {
+            facial = `<path d="M64,92 Q64,140 82,152 Q100,160 118,152 Q136,140 136,92 Q134,128 118,138 Q100,144 82,138 Q66,128 64,92 Z" fill="${s.hairColor}" opacity="0.94"/>`;
+        }
+
+        let glasses = "";
+        const gst = "#0b0b0d";
+        if (s.glasses === "round") {
+            glasses = `<g fill="rgba(200,225,255,0.07)" stroke="${gst}" stroke-width="2.6">
+                         <circle cx="83" cy="94" r="14.5"/><circle cx="117" cy="94" r="14.5"/>
+                         <line x1="97.5" y1="93" x2="102.5" y2="93"/><line x1="68.5" y1="92" x2="63" y2="90"/><line x1="131.5" y1="92" x2="137" y2="90"/>
+                       </g>`;
+        } else if (s.glasses === "square") {
+            glasses = `<g fill="rgba(200,225,255,0.07)" stroke="${gst}" stroke-width="2.6">
+                         <rect x="68" y="81" width="30" height="25" rx="3"/><rect x="102" y="81" width="30" height="25" rx="3"/>
+                         <line x1="98" y1="90" x2="102" y2="90"/><line x1="68" y1="89" x2="63" y2="87"/><line x1="132" y1="89" x2="137" y2="87"/>
+                       </g>`;
+        } else if (s.glasses === "seventies") {
+            glasses = `<g fill="rgba(200,225,255,0.08)" stroke="${gst}" stroke-width="5">
+                         <rect x="64" y="76" width="34" height="33" rx="10"/><rect x="102" y="76" width="34" height="33" rx="10"/>
+                         <line x1="98" y1="86" x2="102" y2="86"/><line x1="64" y1="85" x2="60" y2="83"/><line x1="136" y1="85" x2="140" y2="83"/>
+                       </g>`;
+        }
+
+        const eye = (cx) => `
+            <g class="eyeWrap">
+                <ellipse cx="${cx}" cy="94" rx="8.6" ry="5.4" fill="#f4f1ea"/>
+                <circle cx="${cx}" cy="94.4" r="4.1" fill="#4a3220"/>
+                <circle cx="${cx}" cy="94.4" r="2" fill="#0d0a08"/>
+                <circle cx="${cx + 1.6}" cy="92.6" r="1.1" fill="#ffffff" opacity="0.9"/>
+                <path d="M${cx - 8.6},92.4 Q${cx},87.6 ${cx + 8.6},92.4" stroke="${skinDD}" stroke-width="1.4" fill="none" opacity="0.55"/>
+            </g>`;
+
+        els.avatarStage.innerHTML = `
+        <svg id="liveAvatarSvg" viewBox="0 0 200 200" width="200" height="200" role="img" aria-label="Brice avatar (human)">
+            <defs>
+                <radialGradient id="hSkin" cx="50%" cy="38%" r="75%">
+                    <stop offset="0%" stop-color="${skinL}"/><stop offset="55%" stop-color="${s.skin}"/><stop offset="100%" stop-color="${skinD}"/>
+                </radialGradient>
+                <linearGradient id="hHair" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stop-color="${shade(s.hairColor, 18)}"/><stop offset="100%" stop-color="${hairD}"/>
+                </linearGradient>
+                <linearGradient id="hShirt" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stop-color="${shade(s.shirt, 10)}"/><stop offset="100%" stop-color="${shade(s.shirt, -14)}"/>
+                </linearGradient>
+            </defs>
+            <rect x="0" y="0" width="200" height="200" fill="${s.background}"/>
+            <circle id="avatarPulse" cx="100" cy="100" r="88" fill="none" stroke="#00d2ff" stroke-width="2" opacity="0"/>
+            ${hairBack}
+            <path d="M56,200 L64,168 Q100,152 136,168 L144,200 Z" fill="url(#hShirt)"/>
+            <path d="M86,140 L114,140 L112,166 Q100,171 88,166 Z" fill="${skinD}"/>
+            <path d="M88,148 Q100,156 112,148 L112,158 Q100,164 88,158 Z" fill="rgba(0,0,0,0.16)"/>
+            <ellipse cx="61.5" cy="96" rx="5.6" ry="10.5" fill="url(#hSkin)"/>
+            <ellipse cx="138.5" cy="96" rx="5.6" ry="10.5" fill="url(#hSkin)"/>
+            <ellipse cx="100" cy="94" rx="35" ry="47" fill="url(#hSkin)"/>
+            <ellipse cx="80" cy="112" rx="9" ry="6" fill="rgba(0,0,0,0.05)"/>
+            <ellipse cx="120" cy="112" rx="9" ry="6" fill="rgba(0,0,0,0.05)"/>
+            <ellipse cx="100" cy="52" rx="17" ry="9" fill="rgba(255,255,255,0.07)"/>
+            ${hairTop}
+            <path d="M72,80 Q83,75.4 94,79" stroke="${s.hairColor}" stroke-width="3.6" fill="none" stroke-linecap="round"/>
+            <path d="M106,79 Q117,75.4 128,80" stroke="${s.hairColor}" stroke-width="3.6" fill="none" stroke-linecap="round"/>
+            ${eye(83)}
+            ${eye(117)}
+            <path d="M100,96 L96.8,110 Q100,113.4 104,110.6" stroke="${skinDD}" stroke-width="1.6" fill="none" opacity="0.5" stroke-linecap="round"/>
+            <path d="M93.4,116.4 Q100,119 106.6,116.4" stroke="${skinDD}" stroke-width="1.3" fill="none" opacity="0.45" stroke-linecap="round"/>
+            <g id="avatarMouth">
+                <path id="mouthGrin" d="M86,129 Q100,139 114,129 Q100,134.6 86,129 Z" fill="${lip}" style="display:${s.expression === "grin" ? "" : "none"}"/>
+                <g id="mouthFlat" style="display:${s.expression === "flat" ? "" : "none"}">
+                    <path d="M87,130 Q100,127.6 113,130 Q100,133.4 87,130 Z" fill="${lip}"/>
+                    <path d="M87,130 Q100,131.4 113,130" stroke="${lipD}" stroke-width="1.1" fill="none"/>
+                </g>
+                <ellipse id="mouthOpen" cx="100" cy="130.6" rx="7.6" ry="2" fill="#571f16" style="display:none"/>
+            </g>
+            ${facial}
+            ${glasses}
         </svg>`;
     }
 
     function startBlink() {
         stopBlink();
         blinkTimer = setInterval(() => {
+            const svg = document.getElementById("liveAvatarSvg");
+            if (svg) svg.classList.add("blinking");
             document.querySelectorAll(".avatarEye").forEach((eye) => eye.setAttribute("ry", "0.5"));
             setTimeout(() => {
+                if (svg) svg.classList.remove("blinking");
                 document.querySelectorAll(".avatarEye").forEach((eye) => eye.setAttribute("ry", "5.2"));
             }, 130);
         }, 3400);
@@ -502,8 +654,10 @@
         buildSwatches("hairColorSwatches", HAIR_COLORS, "hairColor");
         buildSwatches("shirtSwatches", SHIRT_COLORS, "shirt");
         buildSwatches("bgSwatches", BG_COLORS, "background");
+        if (els.avatarStyleSelect) els.avatarStyleSelect.value = avatarState.style;
         if (els.hairStyleSelect) els.hairStyleSelect.value = avatarState.hairStyle;
         if (els.glassesSelect) els.glassesSelect.value = avatarState.glasses;
+        if (els.facialHairSelect) els.facialHairSelect.value = avatarState.facialHair;
         if (els.expressionSelect) els.expressionSelect.value = avatarState.expression;
         if (els.useLogoToggle) els.useLogoToggle.checked = !!avatarState.useLogo;
     }
@@ -518,14 +672,25 @@
                 renderAvatar();
             });
         };
+        onSelect(els.avatarStyleSelect, "style");
         onSelect(els.hairStyleSelect, "hairStyle");
         onSelect(els.glassesSelect, "glasses");
+        onSelect(els.facialHairSelect, "facialHair");
         onSelect(els.expressionSelect, "expression");
         if (els.useLogoToggle) {
             els.useLogoToggle.addEventListener("change", () => {
                 avatarState.useLogo = els.useLogoToggle.checked;
                 saveAvatarState();
                 renderAvatar();
+            });
+        }
+        const luxBtn = $("avatarLuxBtn");
+        if (luxBtn) {
+            luxBtn.addEventListener("click", () => {
+                avatarState = { ...LUX_PRESET };
+                saveAvatarState();
+                renderAvatar();
+                refreshCustomizerSelection();
             });
         }
         const resetBtn = $("avatarResetBtn");
@@ -545,8 +710,8 @@
     function init() {
         [
             "liveModal", "liveStatus", "liveStatusDot", "liveStartBtn", "liveEndBtn",
-            "liveVoiceSelect", "avatarStage", "hairStyleSelect", "glassesSelect",
-            "expressionSelect", "useLogoToggle"
+            "liveVoiceSelect", "avatarStage", "avatarStyleSelect", "hairStyleSelect", "glassesSelect",
+            "facialHairSelect", "expressionSelect", "useLogoToggle"
         ].forEach((id) => { els[id] = $(id); });
 
         const openBtn = $("liveTalkBtn");

@@ -1712,3 +1712,13 @@ textarea#prompt {
         font-size: 17px;
     }
 }
+
+/* ================= HUMAN AVATAR (2026-11-29) ================= */
+#liveAvatarSvg .eyeWrap {
+    transform-box: fill-box;
+    transform-origin: center;
+    transition: transform 0.06s ease;
+}
+#liveAvatarSvg.blinking .eyeWrap {
+    transform: scaleY(0.08);
+}
