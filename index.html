@@ -100,6 +100,7 @@
             </div>
 
             <div class="headerRight">
+                <button id="liveTalkBtn" class="liveTalkButton" title="Live Talk - realtime voice conversation" type="button">🎙️ Live Talk</button>
                 <button id="headerAuthBadge" class="headerAuthBadge" title="Account &amp; Sign-In" type="button">
                     <img id="headerUserAvatar" src="" alt="" class="headerUserAvatar hidden">
                     <span id="headerAuthText">Sign In</span>
@@ -219,6 +220,127 @@
                 </button>
             </div>
         </footer>
+    </div>
+</div>
+
+<!-- ================= LIVE TALK MODAL ================= -->
+<div id="liveModal" class="modalOverlay hidden">
+    <div class="modalContent liveModalContent">
+        <div class="modalHeader">
+            <h3>🎙️ LIVE TALK</h3>
+            <button id="closeLiveModal" class="iconButton" type="button">✕</button>
+        </div>
+        <div class="modalBody">
+            <div id="avatarStage" class="avatarStage"></div>
+
+            <div class="liveStatusRow">
+                <span id="liveStatusDot" class="liveStatusDot"></span>
+                <span id="liveStatus" class="liveStatusText">Not connected</span>
+            </div>
+
+            <div class="settingGroup">
+                <label for="liveVoiceSelect">VOICE</label>
+                <select id="liveVoiceSelect" class="selectInput">
+                    <option value="Zephyr">Zephyr — Bright</option>
+                    <option value="Puck">Puck — Upbeat</option>
+                    <option value="Charon" selected>Charon — Informative / deep (default)</option>
+                    <option value="Kore">Kore — Firm</option>
+                    <option value="Fenrir">Fenrir — Excitable / authoritative</option>
+                    <option value="Leda">Leda — Youthful</option>
+                    <option value="Orus">Orus — Firm</option>
+                    <option value="Aoede">Aoede — Breezy</option>
+                    <option value="Callirrhoe">Callirrhoe — Easy-going</option>
+                    <option value="Autonoe">Autonoe — Bright</option>
+                    <option value="Enceladus">Enceladus — Breathy</option>
+                    <option value="Iapetus">Iapetus — Clear</option>
+                    <option value="Umbriel">Umbriel — Easy-going</option>
+                    <option value="Algieba">Algieba — Smooth</option>
+                    <option value="Despina">Despina — Smooth</option>
+                    <option value="Erinome">Erinome — Clear</option>
+                    <option value="Algenib">Algenib — Gravelly</option>
+                    <option value="Rasalgethi">Rasalgethi — Informative</option>
+                    <option value="Laomedeia">Laomedeia — Upbeat</option>
+                    <option value="Achernar">Achernar — Soft</option>
+                    <option value="Alnilam">Alnilam — Firm</option>
+                    <option value="Schedar">Schedar — Even</option>
+                    <option value="Gacrux">Gacrux — Mature</option>
+                    <option value="Pulcherrima">Pulcherrima — Forward</option>
+                    <option value="Achird">Achird — Friendly</option>
+                    <option value="Zubenelgenubi">Zubenelgenubi — Casual</option>
+                    <option value="Vindemiatrix">Vindemiatrix — Gentle</option>
+                    <option value="Sadachbia">Sadachbia — Lively</option>
+                    <option value="Sadaltager">Sadaltager — Knowledgeable</option>
+                    <option value="Sulafat">Sulafat — Warm</option>
+                </select>
+                <p class="settingSubtext">Voice changes apply on the next call — a fresh session token is minted with the new voice locked in.</p>
+            </div>
+
+            <div class="liveCallActions">
+                <button id="liveStartBtn" class="primarySaveButton" type="button">▶ Start Call</button>
+                <button id="liveEndBtn" class="dangerButton" type="button" disabled>■ End Call</button>
+            </div>
+
+            <details class="advancedSettingsDetails">
+                <summary>🎨 Customize Avatar</summary>
+                <div class="advancedSettingsBody">
+                    <div class="settingGroup">
+                        <label>SKIN TONE</label>
+                        <div id="skinSwatches" class="avatarSwatchRow"></div>
+                    </div>
+                    <div class="settingGridRow">
+                        <div class="settingGroup">
+                            <label for="hairStyleSelect">HAIR STYLE</label>
+                            <select id="hairStyleSelect" class="selectInput">
+                                <option value="none">None / Bald</option>
+                                <option value="flat">Flat Top</option>
+                                <option value="mohawk">Mohawk</option>
+                                <option value="mullet">Mullet</option>
+                            </select>
+                        </div>
+                        <div class="settingGroup">
+                            <label for="glassesSelect">GLASSES</label>
+                            <select id="glassesSelect" class="selectInput">
+                                <option value="none">None</option>
+                                <option value="round">Round</option>
+                                <option value="square">Square</option>
+                                <option value="seventies">Thick 70s Frames</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="settingGroup">
+                        <label>HAIR COLOR</label>
+                        <div id="hairColorSwatches" class="avatarSwatchRow"></div>
+                    </div>
+                    <div class="settingGroup">
+                        <label>SHIRT COLOR</label>
+                        <div id="shirtSwatches" class="avatarSwatchRow"></div>
+                    </div>
+                    <div class="settingGroup">
+                        <label>BACKGROUND COLOR</label>
+                        <div id="bgSwatches" class="avatarSwatchRow"></div>
+                    </div>
+                    <div class="settingGridRow">
+                        <div class="settingGroup">
+                            <label for="expressionSelect">EXPRESSION</label>
+                            <select id="expressionSelect" class="selectInput">
+                                <option value="flat">Flat / Deadpan</option>
+                                <option value="grin">Grin</option>
+                            </select>
+                        </div>
+                        <div class="settingGroup">
+                            <label for="useLogoToggle">AVATAR IMAGE</label>
+                            <label class="liveToggleRow">
+                                <input id="useLogoToggle" type="checkbox">
+                                <span>Use Brice logo instead of the guy</span>
+                            </label>
+                        </div>
+                    </div>
+                    <div class="modalActionsFooter">
+                        <button id="avatarResetBtn" class="secondaryButton" type="button">Reset Avatar</button>
+                    </div>
+                </div>
+            </details>
+        </div>
     </div>
 </div>
 
@@ -395,5 +517,13 @@
 </div>
 
 <script src="script.js"></script>
+<script src="live.js"></script>
+<script>
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js').catch(() => {});
+  });
+}
+</script>
 </body>
 </html>
