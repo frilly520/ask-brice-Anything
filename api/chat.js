@@ -10,9 +10,18 @@ export default async function handler(req, res) {
   try {
     const { messages, model = "gemini-3.8-flash", systemInstruction, customApiKey } = req.body;
     const targetModel = (!model || model === "gemini-2.5-flash" || model === "gpt-4o") ? "gemini-3.8-flash" : model;
-    const apiKey = customApiKey || process.env.GEMINI_API_KEY;
 
-    if (!apiKey) {
+    // Key order: the user's own key from Settings first (their choice),
+    // then the server key from Vercel secrets. If one key is rejected as
+    // invalid, the other still gets its chance - a stale saved key must
+    // never take the whole chat down.
+    const keys = [];
+    if (customApiKey) keys.push(customApiKey);
+    if (process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY !== customApiKey) {
+      keys.push(process.env.GEMINI_API_KEY);
+    }
+
+    if (!keys.length) {
       return res.status(401).json({
         error: {
           message: "Missing Gemini API Key. Please provide your API key in settings or AI Studio Secrets."
@@ -31,8 +40,8 @@ export default async function handler(req, res) {
               return {
                 inline_data: {
                   mime_type: "image/jpeg",
-                  data: part.image_url.url.includes(",") 
-                    ? part.image_url.url.split(",")[1] 
+                  data: part.image_url.url.includes(",")
+                    ? part.image_url.url.split(",")[1]
                     : part.image_url.url
                 }
               };
@@ -49,55 +58,78 @@ export default async function handler(req, res) {
       };
     }
 
-    // Try the requested model first, then fall back. Every attempt has a
-    // hard timeout: a hanging upstream must never hang the client (mobile
-    // Safari kills a stalled fetch and the app shows 'Load failed').
     const modelsToTry = [targetModel, "gemini-3.5-flash-lite", "gemini-2.5-flash"]
       .filter((m, i, arr) => arr.indexOf(m) === i);
-    let lastError = null;
-    let lastStatus = 502;
+
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    const looksLikeBadKey = (status, message) =>
+      (status === 400 || status === 401 || status === 403) &&
+      /api key|API_KEY|permission|invalid/i.test(message || "");
+
     let primaryError = null;
     let primaryStatus = 502;
+    let lastError = null;
+    let lastStatus = 502;
+    let keyIndex = 0;
+    let firstAttempt = true;
 
-    for (let attempt = 0; attempt < modelsToTry.length; attempt++) {
-      const modelName = modelsToTry[attempt];
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), attempt === 0 ? 15000 : 12000);
-      try {
-        const response = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${apiKey}`,
-          {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json"
-            },
-            body: JSON.stringify(payload),
-            signal: controller.signal
+    for (const modelName of modelsToTry) {
+      // Up to 2 tries per model: a transient high-demand error (429/503)
+      // gets one retry after a short pause; a bad key swaps to the next
+      // key and retries; a timeout moves straight to the next model.
+      for (let tryNum = 0; tryNum < 2; tryNum++) {
+        const apiKey = keys[Math.min(keyIndex, keys.length - 1)];
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 12000);
+        try {
+          const response = await fetch(
+            `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${apiKey}`,
+            {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json"
+              },
+              body: JSON.stringify(payload),
+              signal: controller.signal
+            }
+          );
+          const data = await response.json();
+
+          if (response.ok) {
+            const replyText = data.candidates?.[0]?.content?.parts?.[0]?.text || "Brice remained silent.";
+            return res.status(200).json({
+              choices: {
+                message: {
+                  content: replyText
+                }
+              }
+            });
           }
-        );
-        const data = await response.json();
-        if (!response.ok) {
+
           lastStatus = response.status;
           lastError = data.error?.message || "Gemini API error";
-          if (attempt === 0) { primaryStatus = lastStatus; primaryError = lastError; }
-          continue;
-        }
-        const replyText = data.candidates?.[0]?.content?.parts?.[0]?.text || "Brice remained silent.";
-        return res.status(200).json({
-          choices: {
-            message: {
-              content: replyText
-            }
+          if (firstAttempt) { primaryStatus = lastStatus; primaryError = lastError; }
+
+          if (looksLikeBadKey(response.status, lastError) && keyIndex < keys.length - 1) {
+            keyIndex++;
+            continue; // retry same model with the other key
           }
-        });
-      } catch (fetchErr) {
-        lastStatus = 504;
-        lastError = fetchErr.name === "AbortError"
-          ? "Gemini took too long to answer. Try again."
-          : (fetchErr.message || "Could not reach Gemini.");
-        if (attempt === 0) { primaryStatus = lastStatus; primaryError = lastError; }
-      } finally {
-        clearTimeout(timer);
+          if ((response.status === 429 || response.status === 503) && tryNum === 0) {
+            await sleep(2000);
+            continue; // one retry on transient overload
+          }
+          break; // move to next model
+        } catch (fetchErr) {
+          lastStatus = 504;
+          lastError = fetchErr.name === "AbortError"
+            ? "Gemini took too long to answer. Try again."
+            : (fetchErr.message || "Could not reach Gemini.");
+          if (firstAttempt) { primaryStatus = lastStatus; primaryError = lastError; }
+          break; // timeouts/network errors move to the next model
+        } finally {
+          clearTimeout(timer);
+          firstAttempt = false;
+        }
       }
     }
 
