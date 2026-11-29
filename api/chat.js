@@ -52,14 +52,17 @@ export default async function handler(req, res) {
     // Try the requested model first, then fall back. Every attempt has a
     // hard timeout: a hanging upstream must never hang the client (mobile
     // Safari kills a stalled fetch and the app shows 'Load failed').
-    const modelsToTry = [targetModel, "gemini-2.5-flash", "gemini-2.5-flash-lite"]
+    const modelsToTry = [targetModel, "gemini-3.5-flash-lite", "gemini-2.5-flash"]
       .filter((m, i, arr) => arr.indexOf(m) === i);
     let lastError = null;
     let lastStatus = 502;
+    let primaryError = null;
+    let primaryStatus = 502;
 
-    for (const modelName of modelsToTry) {
+    for (let attempt = 0; attempt < modelsToTry.length; attempt++) {
+      const modelName = modelsToTry[attempt];
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 18000);
+      const timer = setTimeout(() => controller.abort(), attempt === 0 ? 15000 : 12000);
       try {
         const response = await fetch(
           `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${apiKey}`,
@@ -76,6 +79,7 @@ export default async function handler(req, res) {
         if (!response.ok) {
           lastStatus = response.status;
           lastError = data.error?.message || "Gemini API error";
+          if (attempt === 0) { primaryStatus = lastStatus; primaryError = lastError; }
           continue;
         }
         const replyText = data.candidates?.[0]?.content?.parts?.[0]?.text || "Brice remained silent.";
@@ -91,14 +95,17 @@ export default async function handler(req, res) {
         lastError = fetchErr.name === "AbortError"
           ? "Gemini took too long to answer. Try again."
           : (fetchErr.message || "Could not reach Gemini.");
+        if (attempt === 0) { primaryStatus = lastStatus; primaryError = lastError; }
       } finally {
         clearTimeout(timer);
       }
     }
 
-    return res.status(lastStatus).json({
+    // Report the primary model's failure, not a fallback's - it is the
+    // one that describes what is actually wrong.
+    return res.status(primaryError ? primaryStatus : lastStatus).json({
       error: {
-        message: lastError || "Gemini API error"
+        message: primaryError || lastError || "Gemini API error"
       }
     });
 
