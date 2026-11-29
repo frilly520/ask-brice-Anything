@@ -1640,3 +1640,32 @@ textarea#prompt {
         display: none;
     }
 }
+
+/* ================= BRANDING RESTORE (2026-11-29) =================
+   Rubik Dirt (the gritty spray-style font from the original Ask Brice)
+   on the wordmark and the welcome line. The welcome screen is now just
+   the logo, "Ask me anything..." large, and "I'll figure that shit out."
+   underneath - no headline, no starter cards. */
+.logoText {
+    font-family: "Rubik Dirt", cursive;
+    font-weight: 400;
+    letter-spacing: 1px;
+}
+.welcomeScript {
+    font-family: "Rubik Dirt", cursive;
+    font-size: 40px;
+    line-height: 1.15;
+    margin: 18px 0 8px;
+}
+.welcomeSubtitle {
+    font-size: 15px;
+}
+@media (max-width: 640px) {
+    .welcomeScript {
+        font-size: 30px;
+        margin: 14px 0 6px;
+    }
+    .welcomeSubtitle {
+        font-size: 13.5px;
+    }
+}

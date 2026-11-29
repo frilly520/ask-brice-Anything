@@ -541,42 +541,15 @@ function renderChatWindow() {
     if (!chatWindow) return;
 
     if (!currentChat || currentChat.messages.length === 0) {
-        const greetingName = userSettings.displayName || (currentUser ? currentUser.name.split(" ")[0] : "");
-        const headline = greetingName ? `WHAT'S UP, ${escapeHtml(greetingName.toUpperCase())}?` : "HOW CAN I HELP YOU?";
-
         chatWindow.innerHTML = `
             <div id="welcomeScreen" class="welcomeScreen">
                 <div class="welcomeLogoCard">
                     <img src="${LOGO_SRC}" onerror="this.onerror=null;this.src='${LOGO_FALLBACK_SRC}';" alt="Ask Brice Logo">
                 </div>
-                <h1>${headline}</h1>
-                <p class="welcomeScript">Bullshit detector.</p>
-                <p class="welcomeSubtitle">Ask me anything. No sugarcoating, just the truth.</p>
-                <div class="starterPrompts">
-                    <div class="starterCard" data-prompt="Call out every flaw in this business idea: A subscription box for used socks.">
-                        <span class="starterIcon">💼</span>
-                        <div class="starterTitle">Business Reality Check</div>
-                        <div class="starterDesc">Expose every blind spot in an idea</div>
-                    </div>
-                    <div class="starterCard" data-prompt="I keep procrastinating on going to the gym because I'm 'too busy'. Roast me and tell me what to do.">
-                        <span class="starterIcon">🔥</span>
-                        <div class="starterTitle">Excuse Destroyer</div>
-                        <div class="starterDesc">Call out procrastination &amp; laziness</div>
-                    </div>
-                    <div class="starterCard" data-prompt="My coworker took credit for my presentation and I didn't say anything to keep peace. Did I handle this like a coward?">
-                        <span class="starterIcon">⚖️</span>
-                        <div class="starterTitle">Am I The Problem?</div>
-                        <div class="starterDesc">Brutal interpersonal honesty</div>
-                    </div>
-                    <div class="starterCard" data-prompt="Give me brutal feedback: What are the biggest red flags on a resume that scream unemployable?">
-                        <span class="starterIcon">📄</span>
-                        <div class="starterTitle">Resume Roast</div>
-                        <div class="starterDesc">Unvarnished career critique</div>
-                    </div>
-                </div>
+                <p class="welcomeScript">Ask me anything...</p>
+                <p class="welcomeSubtitle">I'll figure that shit out.</p>
             </div>
         `;
-        bindStarterCards();
         return;
     }
 
