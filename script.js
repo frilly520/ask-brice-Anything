@@ -239,7 +239,7 @@ function generateAvatarSvgDataUrl(name) {
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
         <defs>
             <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
-                <stop offset="0%" stop-color="#ff3b30"/>
+                <stop offset="0%" stop-color="#00a3ff"/>
                 <stop offset="100%" stop-color="#2589ff"/>
             </linearGradient>
         </defs>
@@ -546,6 +546,7 @@ function renderChatWindow() {
                 <div class="welcomeLogoCard">
                     <img src="${LOGO_SRC}" onerror="this.onerror=null;this.src='${LOGO_FALLBACK_SRC}';" alt="Ask Brice Logo">
                 </div>
+                <h1>WHAT THE FUCK<br>DO YOU WANT?</h1>
                 <p class="welcomeScript">Ask me anything...</p>
                 <p class="welcomeSubtitle">I'll figure that shit out.</p>
             </div>
