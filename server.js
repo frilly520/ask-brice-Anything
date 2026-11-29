@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import chatHandler from "./api/chat.js";
+import liveTokenHandler from "./api/live-token.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -26,8 +27,8 @@ const server = http.createServer(async (req, res) => {
     const parsedUrl = new URL(req.url || "/", `http://${req.headers.host || "localhost"}`);
     const pathname = decodeURIComponent(parsedUrl.pathname);
 
-    // Handle /api/chat
-    if (pathname === "/api/chat" || pathname === "/api/chat.js") {
+    // Handle /api/chat and /api/live-token
+    if (pathname === "/api/chat" || pathname === "/api/chat.js" || pathname === "/api/live-token" || pathname === "/api/live-token.js") {
       let rawBody = "";
       for await (const chunk of req) {
         rawBody += chunk;
@@ -52,7 +53,11 @@ const server = http.createServer(async (req, res) => {
         return res;
       };
 
-      await chatHandler(req, res);
+      if (pathname.startsWith("/api/live-token")) {
+        await liveTokenHandler(req, res);
+      } else {
+        await chatHandler(req, res);
+      }
       return;
     }
 

@@ -1376,3 +1376,153 @@ textarea#prompt {
         height: 36px;
     }
 }
+
+/* ================= LIVE TALK ================= */
+.liveTalkButton {
+    background-color: var(--primary-crimson);
+    color: #fff;
+    border: none;
+    border-radius: 999px;
+    padding: 8px 14px;
+    font-size: 13px;
+    font-weight: 800;
+    letter-spacing: 0.3px;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background-color 0.2s, transform 0.1s;
+}
+
+.liveTalkButton:hover {
+    background-color: var(--primary-hover);
+}
+
+.liveTalkButton:active {
+    transform: scale(0.96);
+}
+
+.liveModalContent {
+    max-width: 520px;
+}
+
+.avatarStage {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background-color: var(--surface-variant);
+    border: 1px solid var(--border-dark);
+    border-radius: 16px;
+    padding: 12px;
+    min-height: 224px;
+}
+
+.avatarStage svg {
+    border-radius: 12px;
+    max-width: 100%;
+    height: auto;
+}
+
+.liveLogoImg {
+    width: 200px;
+    height: 200px;
+    object-fit: cover;
+    border-radius: 12px;
+}
+
+.liveStatusRow {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--text-secondary);
+}
+
+.liveStatusDot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background-color: var(--text-secondary);
+    flex-shrink: 0;
+}
+
+.liveStatusDot.connecting {
+    background-color: var(--gold-secondary);
+}
+
+.liveStatusDot.listening {
+    background-color: var(--accent-cyan);
+}
+
+.liveStatusDot.speaking {
+    background-color: var(--primary-crimson);
+}
+
+.liveStatusDot.error {
+    background-color: var(--primary-crimson);
+    box-shadow: 0 0 0 3px rgba(255, 59, 48, 0.25);
+}
+
+.liveCallActions {
+    display: flex;
+    gap: 10px;
+}
+
+.liveCallActions .primarySaveButton,
+.liveCallActions .dangerButton {
+    flex: 1;
+}
+
+.liveCallActions button:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+
+.avatarSwatchRow {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.avatarSwatch {
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    border: 2px solid var(--border-dark);
+    cursor: pointer;
+    padding: 0;
+    transition: transform 0.1s, border-color 0.15s;
+}
+
+.avatarSwatch:hover {
+    transform: scale(1.12);
+}
+
+.avatarSwatch.selected {
+    border-color: var(--accent-cyan);
+    box-shadow: 0 0 0 2px rgba(0, 210, 255, 0.35);
+}
+
+.liveToggleRow {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text-primary);
+    cursor: pointer;
+    padding-top: 6px;
+}
+
+.liveToggleRow input[type="checkbox"] {
+    width: 18px;
+    height: 18px;
+    accent-color: var(--primary-crimson);
+    cursor: pointer;
+}
+
+@media (max-width: 560px) {
+    .liveTalkButton {
+        padding: 7px 10px;
+        font-size: 12px;
+    }
+}
