@@ -674,7 +674,7 @@ async function handleSendMessage() {
 
     // Immediately clear input box and reset height so bottom bar stays clean
     promptInput.value = "";
-    promptInput.style.height = "auto";
+    promptInput.style.height = "";
     clearImageSelection();
     clearFileSelection();
     closeAllPopovers();
@@ -757,7 +757,10 @@ async function handleSendMessage() {
 
     } catch (err) {
         if (typingIndicator) typingIndicator.classList.add("hidden");
-        const errorText = `⚠️ ${err.message}`;
+        const friendly = (err instanceof TypeError)
+            ? "Connection failed — the server didn't answer in time. Check your connection and try again."
+            : err.message;
+        const errorText = `⚠️ ${friendly}`;
         const errorMsg = {
             sender: "assistant",
             text: errorText,
@@ -943,8 +946,17 @@ function scrollToBottom() {
 
 function autoResizeTextarea() {
     if (!promptInput) return;
+    if (!promptInput.value) {
+        // Empty box stays exactly one line tall, so a long placeholder
+        // can never wrap and peek out as a clipped second line.
+        promptInput.style.height = "";
+        promptInput.style.overflowY = "hidden";
+        return;
+    }
     promptInput.style.height = "auto";
-    promptInput.style.height = Math.min(promptInput.scrollHeight, 120) + "px";
+    const h = Math.min(promptInput.scrollHeight, 120);
+    promptInput.style.height = h + "px";
+    promptInput.style.overflowY = h >= 120 ? "auto" : "hidden";
 }
 
 function escapeHtml(text) {

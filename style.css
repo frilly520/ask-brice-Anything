@@ -1078,7 +1078,9 @@ textarea#prompt {
     font-size: 14px;
     resize: none;
     outline: none;
+    height: 36px;
     max-height: 120px;
+    overflow-y: hidden;
     padding: 8px 4px;
     line-height: 1.4;
 }
