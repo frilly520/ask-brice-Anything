@@ -2,7 +2,7 @@
 // ASK BRICE - BRICE MAKES IT TALK: VIDEO SUBMIT
 // POST /api/video-submit
 // Body (JSON): { photoDataUrl, photoName, prompt, frames,
-//   seed, negativePrompt, speechText, voice }
+//   seed, negativePrompt, speechText, voice, width, height }
 // The browser cannot reliably reach the free Colab tunnel
 // directly (Cloudflare 403 from datacenter IPs, CORS), so
 // this Vercel function does the Gradio calls server-side:
@@ -16,13 +16,32 @@
 // /api/video-status. No submission is faked: any failure
 // from the backend is returned as an error.
 //
-// Gradio API shape (standard Gradio 5 queue API). The tunnel
-// blocked this browser's datacenter IP ("Your request was
-// blocked" on / and /gradio_api/info), but from Vercel
-// /gradio_api/info answers, so the endpoint is discovered
-// from it at runtime. Parameter order used: photo file,
-// prompt, frames, seed, negative prompt, speech text,
-// voice - as shown on the tool's Photo to Video tab.
+// Gradio API shape - VERIFIED LIVE 2026-11-30 from the
+// tunnel's own /gradio_api/info (via Vercel; this browser's
+// datacenter IP is blocked by Cloudflare on / and
+// /gradio_api/info). The Photo to Video function takes
+// NINE inputs, in this exact order:
+//   1. photo file ("Upload your photo")
+//   2. prompt ("Describe what happens in the video")
+//   3. speech text ("What should be said (optional - leave
+//      blank for silent video)")
+//   4. voice (Dropdown, Bark presets)
+//   5. negative prompt
+//   6. seed ("Seed (0 = random each run)")
+//   7. width (Number)
+//   8. height (Number)
+//   9. frames ("Frames (81 frames = about 5 seconds at
+//      16 fps)")
+// An earlier 7-parameter order (photo, prompt, frames,
+// seed, negative, speech, voice) put the wrong values in
+// the wrong slots and left width/height/frames missing -
+// jobs queued but never ran. Width/height default to
+// 512x512 (square, matching the app's logo photo).
+// The info endpoint in this Gradio version carries no
+// api_name, name or fn_index on its endpoints, so the
+// Photo endpoint is found by its "Upload your photo"
+// input label and its fn_index is its position in the
+// endpoint list (Photo to Video first, Sing second).
 // Upload reply (verified live 2026-11-30): this tunnel's
 // /gradio_api/upload returns an array of plain path
 // strings, e.g. ["/tmp/gradio/<hash>/brain-logo.png"].
@@ -74,6 +93,8 @@ export default async function handler(req, res) {
     const negativePrompt = String(body.negativePrompt || "");
     const speechText = String(body.speechText || "");
     const voice = String(body.voice || "v2/en_speaker_9");
+    const width = Math.max(64, Math.min(2048, parseInt(body.width, 10) || 512));
+    const height = Math.max(64, Math.min(2048, parseInt(body.height, 10) || 512));
     const photoName = String(body.photoName || "photo.jpg").replace(/[^A-Za-z0-9._-]/g, "_");
 
     const backend = await getBackendUrl();
@@ -112,26 +133,29 @@ export default async function handler(req, res) {
     if (fileEntry.url) fileData.url = fileEntry.url;
     if (fileEntry.orig_name) fileData.orig_name = fileEntry.orig_name;
 
-    // 2. Discover the generate endpoint (fn_index) from /gradio_api/info.
+    // 2. Discover the Photo-to-Video endpoint (fn_index)
+    // from /gradio_api/info. This Gradio version's info
+    // carries no api_name/name/fn_index, so find the
+    // endpoint whose inputs include "Upload your photo"
+    // and use its position in the endpoint list.
     let fnIndex = 0;
-    let endpointName = "";
+    let endpointName = "photo-to-video";
     try {
       const infoRes = await fetchWithTimeout(backend + "/gradio_api/info", {}, 9000);
       if (infoRes.ok) {
         const info = await infoRes.json();
         const eps = info && info.named_endpoints ? Object.values(info.named_endpoints) : [];
-        let pick = eps.find((e) => /generate|photo|video|talk/i.test(String((e && e.api_name) || "") + " " + String((e && e.name) || "")));
-        if (!pick && eps.length) pick = eps[0];
-        if (pick && typeof pick.fn_index === "number") {
-          fnIndex = pick.fn_index;
-          endpointName = String(pick.api_name || pick.name || "");
-        }
+        let pickIdx = eps.findIndex((e) => Array.isArray(e.parameters) && e.parameters.some((p) => /upload your photo/i.test(String((p && p.label) || ""))));
+        if (pickIdx < 0 && eps.length) pickIdx = 0;
+        if (pickIdx >= 0) fnIndex = pickIdx;
       }
     } catch (e) { /* keep fn_index 0 */ }
 
-    // 3. Queue the generate call.
+    // 3. Queue the generate call, in the verified order:
+    // photo, prompt, speech, voice, negative prompt, seed,
+    // width, height, frames.
     const sessionHash = Math.random().toString(36).slice(2) + Date.now().toString(36);
-    const data = [fileData, prompt, frames, Number.isFinite(seed) ? seed : 42, negativePrompt, speechText, voice];
+    const data = [fileData, prompt, speechText, voice, negativePrompt, Number.isFinite(seed) ? seed : 42, width, height, frames];
     let join;
     try {
       join = await fetchWithTimeout(backend + "/gradio_api/queue/join", {
