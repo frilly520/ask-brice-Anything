@@ -572,8 +572,14 @@
             ws.send(JSON.stringify({
                 setup: {
                     model: `models/${model}`,
-                    generationConfig: { responseModalities: ["AUDIO"] },
-                    systemInstruction: { parts: [{ text: composedSystemInstruction() }] }
+                    generationConfig: {
+                        responseModalities: ["AUDIO"],
+                        speechConfig: {
+                            voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } }
+                        }
+                    },
+                    systemInstruction: { parts: [{ text: composedSystemInstruction() }] },
+                    sessionResumption: {}
                 }
             }));
             callActive = true;
