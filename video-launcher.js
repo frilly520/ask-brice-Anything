@@ -15,11 +15,14 @@
 // Voice presets are the tool's Bark presets: Female
 // v2/en_speaker_9 is the default, plus v2/en_speaker_0-8.
 // Black + electric blue (#00a3ff) only, existing fonts.
+// Generate stays disabled while a job is running, so the
+// keep-warm status refresh cannot re-enable it mid-render
+// and a second click cannot queue a duplicate job.
 (function () {
   var statusEl = null, openBtn = null, generateBtn = null;
   var jobStatusEl = null, resultEl = null, resultVideo = null, downloadLink = null;
   var backendLive = false, backendUrl = null;
-  var pollTimer = null, warmTimer = null, jobStart = 0;
+  var pollTimer = null, warmTimer = null, jobStart = 0, jobRunning = false;
 
   var VOICES = [
     ['v2/en_speaker_9', 'Female - v2/en_speaker_9'],
@@ -47,7 +50,7 @@
       statusEl.style.color = ok ? '#00a3ff' : '#9a9a9a';
     }
     if (openBtn) openBtn.disabled = !ok;
-    if (generateBtn) generateBtn.disabled = !ok;
+    if (generateBtn) generateBtn.disabled = !ok || jobRunning;
   }
 
   function setJob(text) {
@@ -164,6 +167,7 @@
           if (!d) return;
           if (d.status === 'complete' && d.videoPath) {
             stopPoll();
+            jobRunning = false;
             var src = '/api/video-file?path=' + encodeURIComponent(d.videoPath);
             if (resultVideo) { resultVideo.src = src; resultVideo.load(); }
             if (downloadLink) { downloadLink.href = src; downloadLink.download = 'brice-makes-it-talk.mp4'; }
@@ -172,10 +176,12 @@
             if (generateBtn) generateBtn.disabled = false;
           } else if (d.status === 'error') {
             stopPoll();
+            jobRunning = false;
             setJob('The video job failed on the backend: ' + (d.message || 'unknown error') + ' Try again, or tell Lux "relaunch".');
             if (generateBtn) generateBtn.disabled = false;
           } else if (d.status === 'down' || d.status === 'blocked') {
             stopPoll();
+            jobRunning = false;
             setJob(d.message || 'Video backend is down right now - tell Lux "relaunch" and try again after.');
             if (generateBtn) generateBtn.disabled = false;
           } else if (d.status === 'processing') {
@@ -192,6 +198,7 @@
 
   function onGenerate(e) {
     if (e) e.preventDefault();
+    if (jobRunning) return;
     if (!backendLive) {
       setJob('The video backend is not live - tell Lux "relaunch" and try again after. Nothing was submitted.');
       return;
@@ -229,15 +236,18 @@
         if (!d || !d.ok) {
           var msg = (d && d.error && d.error.message) || 'The video backend refused the job.';
           setJob(msg + ' Nothing was submitted as a render.');
+          jobRunning = false;
           if (generateBtn) generateBtn.disabled = false;
           return;
         }
         jobStart = Date.now();
+        jobRunning = true;
         setJob('Job accepted - queued on the backend. Checking for your video...');
         pollJob(d.sessionHash, d.eventId);
       })
       .catch(function (err) {
         setJob('Could not reach the video backend: ' + (err && err.message ? err.message : 'network error') + ' Tell Lux "relaunch" and try again. Nothing was submitted.');
+        jobRunning = false;
         if (generateBtn) generateBtn.disabled = false;
       });
   }
