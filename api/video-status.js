@@ -5,6 +5,10 @@
 //   the Gradio /gradio_api/info endpoint answers, or
 //   { live: false, reason } when it does not. A 403 means
 //   the tunnel is up but blocking this (datacenter) route.
+//   When live, it also lists the backend's callable
+//   endpoints (api_name, fn_index, input labels) from
+//   /gradio_api/info, so the Photo-to-Video function the
+//   submit proxy picks can be checked against the tool.
 // GET /api/video-status?session_hash=...&event_id=...
 //   Short poll of the Gradio queue SSE stream
 //   ({backend}/gradio_api/queue/data?session_hash=...)
@@ -79,7 +83,20 @@ export default async function handler(req, res) {
   if (check) {
     try {
       const r = await fetchWithTimeout(backend + "/gradio_api/info", {}, 9000);
-      if (r.ok) return res.status(200).json({ live: true, status: "live", backend });
+      if (r.ok) {
+        let endpoints = [];
+        try {
+          const info = await r.json();
+          const eps = info && info.named_endpoints ? Object.values(info.named_endpoints) : [];
+          endpoints = eps.map((e) => ({
+            api_name: String((e && e.api_name) || ""),
+            name: String((e && e.name) || ""),
+            fn_index: typeof e.fn_index === "number" ? e.fn_index : null,
+            inputs: Array.isArray(e.parameters) ? e.parameters.map((p) => String((p && (p.label || p.component)) || "")) : []
+          }));
+        } catch (e) { /* keep endpoints empty */ }
+        return res.status(200).json({ live: true, status: "live", backend, endpoints });
+      }
       if (r.status === 403) {
         return res.status(200).json({ live: false, status: "blocked", reason: "blocked", backendStatus: 403, message: "The video backend is blocking this connection right now. Tell Lux \"relaunch\" or open the video tool directly." });
       }
