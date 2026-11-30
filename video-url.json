@@ -1,4 +1,8 @@
 {
-  "url": null,
+  "url": "https://transactions-detect-maintain-burst.trycloudflare.com",
   "note": "Current Photo to Video (Wan 2.2 + Sing) tunnel. Set to the trycloudflare URL on each Colab relaunch; null when the free session is down."
 }
+
+
+
+
