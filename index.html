@@ -101,6 +101,7 @@
 
             <div class="headerRight">
                 <button id="liveTalkBtn" class="liveTalkButton" title="Live Talk - realtime voice conversation" type="button">🎙️ Live Talk</button>
+                <button id="makesItTalkBtn" class="liveTalkButton" title="Brice Makes It Talk - photo to video and sing" type="button">🎬 Brice Makes It Talk</button>
                 <button id="headerAuthBadge" class="headerAuthBadge" title="Account &amp; Sign-In" type="button">
                     <img id="headerUserAvatar" src="" alt="" class="headerUserAvatar hidden">
                     <span id="headerAuthText">Sign In</span>
@@ -533,8 +534,27 @@
     </div>
 </div>
 
+<!-- ================= BRICE MAKES IT TALK MODAL ================= -->
+<div id="makesItTalkModal" class="modalOverlay hidden">
+    <div class="modalContent">
+        <div class="modalHeader">
+            <h3>🎬 BRICE MAKES IT TALK</h3>
+            <button id="closeMakesItTalkModal" class="iconButton" type="button">✕</button>
+        </div>
+        <div class="modalBody">
+            <p class="settingSubtext">Photo to Video (Wan 2.2) and Sing — turn a photo into a talking clip, or make them sing to a song. Same tool, new name.</p>
+            <p id="makesItTalkStatus" class="settingSubtext">Checking…</p>
+            <div class="modalActionsFooter">
+                <button id="makesItTalkOpenBtn" class="primarySaveButton" type="button">▶ Open the Video Tool</button>
+            </div>
+            <p class="settingSubtext">Free Colab backend dies when idle — no page can restart it by itself. When it's down, say "relaunch" and this button works again after.</p>
+        </div>
+    </div>
+</div>
+
 <script src="script.js"></script>
 <script src="live.js"></script>
+<script src="video-launcher.js"></script>
 <script>
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
