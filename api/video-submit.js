@@ -16,15 +16,16 @@
 // /api/video-status. No submission is faked: any failure
 // from the backend is returned as an error.
 //
-// Gradio API shape (standard Gradio 5 queue API; the tunnel
-// itself was unreachable from this environment - Cloudflare
-// "Your request was blocked" on / and /gradio_api/info -
-// so the fn_index / parameter order below could not be
-// verified live against this tunnel. Parameter order used:
-// photo file, prompt, frames, seed, negative prompt,
-// speech text, voice - as shown on the tool's Photo to
-// Video tab. If /gradio_api/info is reachable from Vercel,
-// the endpoint is discovered from it at runtime.)
+// Gradio API shape (standard Gradio 5 queue API). The tunnel
+// blocked this browser's datacenter IP ("Your request was
+// blocked" on / and /gradio_api/info), but from Vercel
+// /gradio_api/info answers, so the endpoint is discovered
+// from it at runtime. Parameter order used: photo file,
+// prompt, frames, seed, negative prompt, speech text,
+// voice - as shown on the tool's Photo to Video tab.
+// Upload reply parsing is shape-tolerant: Gradio returns
+// the uploaded file as an array, a { files: [...] } object,
+// or a single file object depending on version.
 // =====================================================
 
 async function fetchWithTimeout(url, options, ms) {
@@ -94,11 +95,15 @@ export default async function handler(req, res) {
     if (!up.ok) {
       return res.status(502).json({ error: { message: "Video backend refused the photo upload (HTTP " + up.status + "). The backend may be down or blocking this connection - tell Lux \"relaunch\". No job was submitted." }, down: up.status === 403, backendStatus: up.status, detail: upText.slice(0, 300) });
     }
-    let uploaded;
+    let uploaded = null;
     try { uploaded = JSON.parse(upText); } catch (e) { uploaded = null; }
-    const fileEntry = Array.isArray(uploaded) ? uploaded[0] : null;
+    let fileEntry = null;
+    if (Array.isArray(uploaded)) fileEntry = uploaded[0] || null;
+    else if (uploaded && Array.isArray(uploaded.files)) fileEntry = uploaded.files[0] || null;
+    else if (uploaded && typeof uploaded === "object" && uploaded.path) fileEntry = uploaded;
+    else if (typeof uploaded === "string" && uploaded) fileEntry = { path: uploaded };
     if (!fileEntry || !fileEntry.path) {
-      return res.status(502).json({ error: { message: "Video backend upload gave an unexpected reply. No job was submitted." }, detail: upText.slice(0, 300) });
+      return res.status(502).json({ error: { message: "Video backend upload gave an unexpected reply (" + upText.slice(0, 200) + "). No job was submitted." }, detail: upText.slice(0, 300) });
     }
     const fileData = { path: fileEntry.path, meta: { _type: "gradio.FileData" } };
     if (fileEntry.url) fileData.url = fileEntry.url;
