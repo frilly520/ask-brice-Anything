@@ -1724,3 +1724,57 @@ textarea#prompt {
 #liveAvatarSvg.blinking .eyeWrap {
     transform: scaleY(0.08);
 }
+
+/* ================= BRICE MAKES IT TALK FORM (2026-11-30) ================= */
+/* Black + electric blue only, same fonts and inputs as the rest of the app. */
+.videoForm {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    margin: 12px 0;
+}
+.videoForm .settingGroup {
+    margin-bottom: 0;
+}
+.videoForm textarea.textInput {
+    resize: vertical;
+    min-height: 64px;
+}
+.videoForm select.textInput {
+    width: 100%;
+    background-color: var(--surface-variant);
+    color: var(--text-primary);
+}
+.videoFormRow {
+    display: flex;
+    gap: 12px;
+}
+.videoFormRow .settingGroup {
+    flex: 1;
+    min-width: 0;
+}
+.videoForm .primarySaveButton:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+.videoResult {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin-top: 4px;
+}
+.videoResult video {
+    width: 100%;
+    max-height: 320px;
+    background: #000;
+    border: 1px solid var(--border-dark);
+    border-radius: 8px;
+}
+.videoDownloadLink {
+    color: var(--primary-crimson);
+    font-weight: 600;
+    text-decoration: none;
+}
+.videoDownloadLink:hover {
+    text-decoration: underline;
+}
