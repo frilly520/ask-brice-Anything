@@ -6,9 +6,14 @@
 //   { live: false, reason } when it does not. A 403 means
 //   the tunnel is up but blocking this (datacenter) route.
 //   When live, it also lists the backend's callable
-//   endpoints (api_name, fn_index, input labels) from
-//   /gradio_api/info, so the Photo-to-Video function the
-//   submit proxy picks can be checked against the tool.
+//   endpoints (api_name, fn_index, and each input's label,
+//   component, default value, choices and range) from
+//   /gradio_api/info, so the Photo-to-Video function and
+//   the exact parameter order the submit proxy must use
+//   can be checked against the tool. (Verified 2026-11-30:
+//   Photo to Video takes 9 inputs - photo, prompt, speech,
+//   voice, negative prompt, seed, width, height, frames -
+//   NOT the 7-parameter order first assumed.)
 // GET /api/video-status?session_hash=...&event_id=...
 //   Short poll of the Gradio queue SSE stream
 //   ({backend}/gradio_api/queue/data?session_hash=...)
@@ -92,7 +97,14 @@ export default async function handler(req, res) {
             api_name: String((e && e.api_name) || ""),
             name: String((e && e.name) || ""),
             fn_index: typeof e.fn_index === "number" ? e.fn_index : null,
-            inputs: Array.isArray(e.parameters) ? e.parameters.map((p) => String((p && (p.label || p.component)) || "")) : []
+            inputs: Array.isArray(e.parameters) ? e.parameters.map((p) => ({
+              label: String((p && p.label) || ""),
+              component: String((p && p.component) || ""),
+              value: (p && typeof p.value !== "undefined") ? p.value : null,
+              choices: (p && Array.isArray(p.choices)) ? p.choices : null,
+              minimum: (p && typeof p.minimum !== "undefined") ? p.minimum : null,
+              maximum: (p && typeof p.maximum !== "undefined") ? p.maximum : null
+            })) : []
           }));
         } catch (e) { /* keep endpoints empty */ }
         return res.status(200).json({ live: true, status: "live", backend, endpoints });
