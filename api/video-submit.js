@@ -23,9 +23,11 @@
 // from it at runtime. Parameter order used: photo file,
 // prompt, frames, seed, negative prompt, speech text,
 // voice - as shown on the tool's Photo to Video tab.
-// Upload reply parsing is shape-tolerant: Gradio returns
-// the uploaded file as an array, a { files: [...] } object,
-// or a single file object depending on version.
+// Upload reply (verified live 2026-11-30): this tunnel's
+// /gradio_api/upload returns an array of plain path
+// strings, e.g. ["/tmp/gradio/<hash>/brain-logo.png"].
+// Parsing is shape-tolerant for other Gradio versions too
+// (file objects, { files: [...] }, single object/string).
 // =====================================================
 
 async function fetchWithTimeout(url, options, ms) {
@@ -101,7 +103,8 @@ export default async function handler(req, res) {
     if (Array.isArray(uploaded)) fileEntry = uploaded[0] || null;
     else if (uploaded && Array.isArray(uploaded.files)) fileEntry = uploaded.files[0] || null;
     else if (uploaded && typeof uploaded === "object" && uploaded.path) fileEntry = uploaded;
-    else if (typeof uploaded === "string" && uploaded) fileEntry = { path: uploaded };
+    else if (typeof uploaded === "string" && uploaded) fileEntry = uploaded;
+    if (typeof fileEntry === "string") fileEntry = { path: fileEntry };
     if (!fileEntry || !fileEntry.path) {
       return res.status(502).json({ error: { message: "Video backend upload gave an unexpected reply (" + upText.slice(0, 200) + "). No job was submitted." }, detail: upText.slice(0, 300) });
     }
