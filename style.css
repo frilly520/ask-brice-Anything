@@ -1836,3 +1836,16 @@ textarea#prompt {
     font-size: 13px;
     color: var(--text-secondary, #aaa);
 }
+
+/* Live Talk — stacked talk frames (lip movement) */
+.liveHumanFrame {
+    position: absolute;
+    inset: 0;
+}
+.liveHumanImg:first-child {
+    position: relative;
+}
+.liveHumanOverlay {
+    opacity: 0;
+    transition: opacity 60ms linear;
+}

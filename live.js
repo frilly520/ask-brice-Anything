@@ -203,12 +203,33 @@
        by animationLoop (glow + subtle scale), since a photo
        has no SVG mouth to drive.
     ===================================================== */
+    const TALK_FRAMES = ["assets/live-human.jpg", "assets/live-human-talk1.jpg", "assets/live-human-talk2.jpg"];
+    let talkFrameIdx = 0;
+    let talkFrameAt = 0;
     function renderPhotoAvatar() {
+        talkFrameIdx = 0;
         els.avatarStage.innerHTML = `
         <div class="liveHumanWrap">
-            <img id="liveHumanImg" src="assets/live-human.jpg" alt="Live Talk host" class="liveHumanImg" onerror="this.onerror=null;this.src='${LOGO_SRC}';">
+            <img id="liveHumanImg" src="${TALK_FRAMES[0]}" alt="Live Talk host" class="liveHumanImg liveHumanFrame" onerror="this.onerror=null;this.src='${LOGO_SRC}';">
+            <img id="liveHumanTalk1" src="${TALK_FRAMES[1]}" alt="" class="liveHumanImg liveHumanFrame liveHumanOverlay" onerror="this.style.display='none'">
+            <img id="liveHumanTalk2" src="${TALK_FRAMES[2]}" alt="" class="liveHumanImg liveHumanFrame liveHumanOverlay" onerror="this.style.display='none'">
             <div class="liveHumanRing"></div>
         </div>`;
+    }
+
+    // Pick the mouth frame from the model's voice level:
+    // quiet = closed, mid = lips parted, loud = mouth open.
+    function setTalkFrame(rms, speaking) {
+        let target = 0;
+        if (speaking) target = rms > 0.11 ? 2 : 1;
+        const now = Date.now();
+        if (target === talkFrameIdx || now - talkFrameAt < 70) return;
+        talkFrameIdx = target;
+        talkFrameAt = now;
+        const t1 = document.getElementById("liveHumanTalk1");
+        const t2 = document.getElementById("liveHumanTalk2");
+        if (t1) t1.style.opacity = target === 1 ? "1" : "0";
+        if (t2) t2.style.opacity = target === 2 ? "1" : "0";
     }
 
     /* =====================================================
@@ -356,6 +377,7 @@
             // Photo avatar: glow + subtle scale while speaking.
             const photo = document.getElementById("liveHumanImg");
             if (photo) {
+                setTalkFrame(outRms, modelSpeaking);
                 if (modelSpeaking) {
                     const boost = Math.min(0.05, 0.015 + outRms * 0.12);
                     photo.style.transform = "scale(" + (1 + boost).toFixed(3) + ")";
