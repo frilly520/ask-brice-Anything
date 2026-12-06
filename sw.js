@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ask-brice-v5';
+const CACHE_NAME = 'ask-brice-v6';
 const ASSETS = [
   '/',
   '/index.html',
@@ -10,6 +10,9 @@ const ASSETS = [
   '/manifest.json',
   '/icons/icon-192.png',
   '/icons/icon-512.png',
+  '/icons/icon-maskable-512.png',
+  '/icons/apple-touch-icon.png',
+  '/icons/icon-384.png',
   '/assets/brain-logo.png',
   '/public/assets/aistudio/Screenshot_20261120_192458_Chrome_2e29c651.jpg'
 ];
