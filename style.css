@@ -1849,3 +1849,31 @@ textarea#prompt {
     opacity: 0;
     transition: opacity 60ms linear;
 }
+
+/* Live Talk — Simli lip-sync video */
+.simliWrap {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background-color: var(--surface-variant);
+    border: 1px solid var(--border-dark);
+    border-radius: 16px;
+    padding: 12px;
+    min-height: 224px;
+}
+.simliVideo {
+    width: 200px;
+    height: 200px;
+    object-fit: cover;
+    border-radius: 12px;
+    background: #000;
+}
+.simliToggleRow {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 14px;
+    margin: 6px 0;
+    text-transform: none;
+    letter-spacing: 0;
+}

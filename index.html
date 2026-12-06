@@ -256,6 +256,10 @@
             <button id="closeLiveModal" class="iconButton" type="button">✕</button>
         </div>
         <div class="modalBody">
+            <div id="simliWrap" class="simliWrap hidden">
+                <video id="simliVideo" class="simliVideo" autoplay playsinline muted></video>
+                <audio id="simliAudio" autoplay></audio>
+            </div>
             <div id="avatarStage" class="avatarStage"></div>
 
             <div class="liveStatusRow">
@@ -300,6 +304,14 @@
                 <p class="settingSubtext">Voice changes apply on the next call — a fresh session token is minted with the new voice locked in.</p>
                 <button id="voicePreviewBtn" class="voicePreviewBtn" type="button">▶ Preview Voice</button>
                 <span id="voicePreviewStatus" class="voicePreviewStatus"></span>
+            </div>
+
+            <div class="settingGroup">
+                <label>REAL LIP-SYNC VIDEO (SIMLI)</label>
+                <label class="simliToggleRow"><input type="checkbox" id="simliToggle" checked> Use Simli lip-sync when a key is set</label>
+                <input id="simliKeyInput" type="password" class="textInput" placeholder="Simli API key (free at app.simli.com)" autocomplete="off">
+                <input id="simliFaceInput" type="text" class="textInput" placeholder="Face ID (optional — default face if blank)" autocomplete="off">
+                <p class="settingSubtext" id="simliStatus">Free Simli plan: 50 min/month. The key is stored only on this device. Without it, Live Talk uses the photo avatar.</p>
             </div>
 
             <div class="liveCallActions">

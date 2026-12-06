@@ -15,6 +15,16 @@
     const LIVE_WS_BASE = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained";
     const AVATAR_STORAGE_KEY = "askbrice_avatar_v2";
     const VOICE_STORAGE_KEY = "askbrice_live_voice";
+    const SIMLI_KEY_STORAGE_KEY = "askbrice_simli_key";
+    const SIMLI_FACE_STORAGE_KEY = "askbrice_simli_face";
+    const SIMLI_ON_STORAGE_KEY = "askbrice_simli_on";
+    const SIMLI_DEFAULT_FACE = "14c60d62-6ebf-424d-b626-1f4f91c33b04";
+    let simliClient = null;
+    let simliActive = false;
+    let simliStarting = false;
+    let simliSpeakUntil = 0;
+    let simliRms = 0;
+    let simliByteBuf = new Uint8Array(0);
     const LOGO_SRC = "assets/brain-logo.png";
 
     /* ---------------- Avatar state ---------------- */
@@ -367,7 +377,8 @@
         rafId = requestAnimationFrame(animationLoop);
         const outRms = analyserRms(playAnalyser);
         micLevel = analyserRms(micAnalyser);
-        modelSpeaking = callActive && outRms > 0.02;
+        modelSpeaking = callActive && (outRms > 0.02 || (simliActive && Date.now() < simliSpeakUntil));
+        if (simliActive) outRms = Math.max(outRms, modelSpeaking ? simliRms : 0);
 
         const mouthOpen = document.getElementById("mouthOpen");
         const mouthFlat = document.getElementById("mouthFlat");
@@ -454,6 +465,7 @@
         for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
         const samples = new Int16Array(bytes.buffer, bytes.byteOffset, Math.floor(bytes.byteLength / 2));
         if (!samples.length) return;
+        if (simliActive) { feedSimli(samples); return; }
         const buffer = playContext.createBuffer(1, samples.length, 24000);
         const data = buffer.getChannelData(0);
         for (let i = 0; i < samples.length; i++) data[i] = samples[i] / 32768;
@@ -468,6 +480,7 @@
     }
 
     function flushPlayback() {
+        if (simliClient) { try { simliClient.ClearBuffer(); } catch (e) {} simliByteBuf = new Uint8Array(0); simliSpeakUntil = 0; }
         scheduledSources.forEach((s) => { try { s.stop(); } catch (e) {} });
         scheduledSources = [];
         if (playContext) nextPlayTime = playContext.currentTime;
@@ -582,6 +595,114 @@
     }
 
     /* =====================================================
+       SIMLI — REAL LIP-SYNC VIDEO (optional)
+       When enabled and a Simli key is available, the model's
+       voice audio is rerouted: instead of playing locally it
+       is resampled 24k -> 16k and sent to Simli, which plays
+       it back through the avatar video in sync with the lips.
+       Any failure falls back to the photo avatar + local audio.
+    ===================================================== */
+    function simliEnabled() {
+        const t = $("simliToggle");
+        if (t) return t.checked;
+        try { return localStorage.getItem(SIMLI_ON_STORAGE_KEY) !== "0"; } catch (e) { return true; }
+    }
+    function currentSimliKey() {
+        const inp = $("simliKeyInput");
+        if (inp && inp.value.trim()) return inp.value.trim();
+        try { return localStorage.getItem(SIMLI_KEY_STORAGE_KEY) || ""; } catch (e) { return ""; }
+    }
+    function currentSimliFace() {
+        const inp = $("simliFaceInput");
+        if (inp && inp.value.trim()) return inp.value.trim();
+        try { return localStorage.getItem(SIMLI_FACE_STORAGE_KEY) || SIMLI_DEFAULT_FACE; } catch (e) { return SIMLI_DEFAULT_FACE; }
+    }
+    function setSimliStatus(text) {
+        const el = $("simliStatus");
+        if (el) el.textContent = text || "";
+    }
+
+    async function startSimli() {
+        if (simliActive || simliStarting || !simliEnabled()) return;
+        const videoEl = $("simliVideo"), audioEl = $("simliAudio");
+        if (!videoEl || !audioEl) return;
+        simliStarting = true;
+        setSimliStatus("Connecting to Simli…");
+        try {
+            const resp = await fetch("/api/simli-token", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ apiKey: currentSimliKey(), faceId: currentSimliFace() })
+            });
+            const data = await resp.json().catch(() => null);
+            if (!resp.ok || !data || !data.session_token) {
+                throw new Error((data && data.error && data.error.message) || "No Simli session token");
+            }
+            const mod = await import("https://cdn.jsdelivr.net/npm/simli-client/+esm");
+            const client = new mod.SimliClient(data.session_token, videoEl, audioEl, null, mod.LogLevel.WARN);
+            client.on("stop", () => { simliActive = false; showSimliVideo(false); });
+            await client.start();
+            simliClient = client;
+            simliActive = true;
+            showSimliVideo(true);
+            setSimliStatus("Lip-sync live — real mouth movement.");
+        } catch (err) {
+            simliActive = false;
+            showSimliVideo(false);
+            setSimliStatus("Simli couldn't start (" + err.message + ") — using the photo avatar for this call.");
+        } finally {
+            simliStarting = false;
+        }
+    }
+
+    function showSimliVideo(on) {
+        const wrap = $("simliWrap");
+        if (wrap) wrap.classList.toggle("hidden", !on);
+        if (els.avatarStage) els.avatarStage.style.display = on ? "none" : "";
+    }
+
+    async function stopSimli() {
+        simliActive = false;
+        simliByteBuf = new Uint8Array(0);
+        if (simliClient) {
+            const c = simliClient;
+            simliClient = null;
+            try { await c.stop(); } catch (e) {}
+        }
+        showSimliVideo(false);
+    }
+
+    // Resample Int16 24kHz -> 16kHz and stream to Simli in ~6KB chunks.
+    function feedSimli(samples24k) {
+        if (!simliActive || !simliClient) return;
+        let sum = 0;
+        for (let i = 0; i < samples24k.length; i++) { const v = samples24k[i] / 32768; sum += v * v; }
+        simliRms = Math.sqrt(sum / samples24k.length);
+        simliSpeakUntil = Date.now() + (samples24k.length / 24000) * 1000 + 450;
+
+        const ratio = 24000 / 16000;
+        const outLen = Math.floor(samples24k.length / ratio);
+        const out = new Int16Array(outLen);
+        for (let i = 0; i < outLen; i++) {
+            const pos = i * ratio;
+            const idx = Math.floor(pos);
+            const frac = pos - idx;
+            const a = samples24k[idx];
+            const b = samples24k[Math.min(idx + 1, samples24k.length - 1)];
+            out[i] = Math.round(a + (b - a) * frac);
+        }
+        const outBytes = new Uint8Array(out.buffer, out.byteOffset, out.byteLength);
+        const merged = new Uint8Array(simliByteBuf.length + outBytes.length);
+        merged.set(simliByteBuf); merged.set(outBytes, simliByteBuf.length);
+        simliByteBuf = merged;
+        while (simliByteBuf.length >= 6000) {
+            const chunk = simliByteBuf.slice(0, 6000);
+            simliByteBuf = simliByteBuf.slice(6000);
+            try { simliClient.sendAudioData(chunk); } catch (e) { break; }
+        }
+    }
+
+    /* =====================================================
        CALL FLOW
     ===================================================== */
     async function startCall() {
@@ -635,6 +756,7 @@
                 }
             }));
             callActive = true;
+            startSimli();
             els.liveEndBtn.disabled = false;
             setStatus("Listening", "listening");
         };
@@ -671,6 +793,7 @@
 
     function cleanupCall() {
         callActive = false;
+        stopSimli();
         flushPlayback();
         stopMic();
         if (ws) { try { ws.close(); } catch (e) {} ws = null; }
@@ -817,7 +940,7 @@
     function init() {
         [
             "liveModal", "liveStatus", "liveStatusDot", "liveStartBtn", "liveEndBtn",
-            "liveVoiceSelect", "voicePreviewBtn", "voicePreviewStatus", "avatarStage", "avatarStyleSelect", "hairStyleSelect", "glassesSelect",
+            "liveVoiceSelect", "voicePreviewBtn", "voicePreviewStatus", "avatarStage", "avatarStyleSelect", "hairStyleSelect", "glassesSelect", "simliToggle", "simliKeyInput", "simliFaceInput", "simliStatus", "simliVideo", "simliAudio", "simliWrap",
             "facialHairSelect", "expressionSelect", "useLogoToggle"
         ].forEach((id) => { els[id] = $(id); });
 
@@ -844,6 +967,15 @@
         els.liveModal.addEventListener("click", (e) => { if (e.target === els.liveModal) closePanel(); });
 
         if (els.voicePreviewBtn) els.voicePreviewBtn.addEventListener("click", previewVoice);
+        // Simli settings: restore + persist
+        try {
+            if (els.simliToggle) els.simliToggle.checked = localStorage.getItem(SIMLI_ON_STORAGE_KEY) !== "0";
+            if (els.simliKeyInput) els.simliKeyInput.value = localStorage.getItem(SIMLI_KEY_STORAGE_KEY) || "";
+            if (els.simliFaceInput) els.simliFaceInput.value = localStorage.getItem(SIMLI_FACE_STORAGE_KEY) || "";
+        } catch (e) {}
+        if (els.simliToggle) els.simliToggle.addEventListener("change", () => { try { localStorage.setItem(SIMLI_ON_STORAGE_KEY, els.simliToggle.checked ? "1" : "0"); } catch (e) {} });
+        if (els.simliKeyInput) els.simliKeyInput.addEventListener("change", () => { try { localStorage.setItem(SIMLI_KEY_STORAGE_KEY, els.simliKeyInput.value.trim()); } catch (e) {} if (els.simliKeyInput.value.trim()) setSimliStatus("Simli key saved on this device."); });
+        if (els.simliFaceInput) els.simliFaceInput.addEventListener("change", () => { try { localStorage.setItem(SIMLI_FACE_STORAGE_KEY, els.simliFaceInput.value.trim()); } catch (e) {} });
         if (els.liveStartBtn) els.liveStartBtn.addEventListener("click", startCall);
         if (els.liveEndBtn) els.liveEndBtn.addEventListener("click", endCall);
 
