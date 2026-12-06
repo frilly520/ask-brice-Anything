@@ -209,6 +209,7 @@ document.addEventListener("DOMContentLoaded", () => {
     setupEventListeners();
     setRandomPlaceholder();
     initGoogleIdentityIfConfigured();
+    initFirebaseSync();
 });
 
 /* ================= PERSISTENCE: USER & SETTINGS ================= */
@@ -378,7 +379,137 @@ function handleGoogleCredentialResponse(response) {
     }
 }
 
+/* ================= FIREBASE: REAL GOOGLE SIGN-IN + CLOUD HISTORY SYNC =================
+   History used to live only in this browser's localStorage, so signing in
+   anywhere else showed nothing. With Firebase configured below, signing in
+   with Google loads the account's chats from Firestore and every change is
+   saved back, so the same history follows the account to any device.
+   If the config is unfilled or the SDK fails to load, the app falls back to
+   the legacy local-only behavior — nothing breaks. */
+const FIREBASE_CONFIG = {
+    apiKey: "AIzaSyCE1p5iyb-FO4d-4VTIPhz0CsSat6RDMQU",
+    authDomain: "ask-brice.firebaseapp.com",
+    projectId: "ask-brice",
+    storageBucket: "ask-brice.firebasestorage.app",
+    messagingSenderId: "742581450031",
+    appId: "1:742581450031:web:eb8b5cbec22264aeeb1dda"
+};
+let fbAuth = null;
+let fbDb = null;
+let fbUser = null;
+let firebaseReady = false;
+let cloudSaveTimer = null;
+let suppressCloudSave = false;
+
+function firebaseConfigured() {
+    return FIREBASE_CONFIG.apiKey && FIREBASE_CONFIG.apiKey.indexOf("__") !== 0 &&
+        typeof firebase !== "undefined" && firebase.auth && firebase.firestore;
+}
+
+function initFirebaseSync() {
+    if (!firebaseConfigured()) return;
+    try {
+        if (!firebase.apps.length) firebase.initializeApp(FIREBASE_CONFIG);
+        fbAuth = firebase.auth();
+        fbDb = firebase.firestore();
+        firebaseReady = true;
+        fbAuth.onAuthStateChanged(async (user) => {
+            if (user) {
+                fbUser = user;
+                saveUserToStorage({
+                    name: user.displayName || "Google User",
+                    email: user.email || "",
+                    avatar: user.photoURL || generateAvatarSvgDataUrl(user.displayName || "G")
+                });
+                closeGoogleSignInDialog();
+                await syncChatsOnSignIn(user);
+            } else {
+                fbUser = null;
+            }
+        });
+        fbAuth.getRedirectResult().catch((e) => console.warn("Firebase redirect sign-in:", e && e.message));
+    } catch (e) {
+        console.warn("Firebase init failed, staying local-only:", e);
+        firebaseReady = false;
+    }
+}
+
+// Union of local + cloud chats by id. When both sides have a chat, the one
+// with more messages wins (it is the further-along copy of that thread).
+function mergeChats(localChats, cloudChats) {
+    const byId = new Map();
+    (cloudChats || []).forEach((c) => { if (c && c.id) byId.set(c.id, c); });
+    (localChats || []).forEach((c) => {
+        if (!c || !c.id) return;
+        const existing = byId.get(c.id);
+        if (!existing || (c.messages || []).length >= (existing.messages || []).length) {
+            byId.set(c.id, c);
+        }
+    });
+    return Array.from(byId.values()).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+}
+
+async function syncChatsOnSignIn(user) {
+    if (!fbDb || !user) return;
+    try {
+        const ref = fbDb.collection("users").doc(user.uid);
+        const snap = await ref.get();
+        const cloudChats = snap.exists && Array.isArray(snap.data().chats) ? snap.data().chats : [];
+        const merged = mergeChats(chats, cloudChats);
+        suppressCloudSave = true;
+        chats = merged;
+        saveChats();
+        suppressCloudSave = false;
+        if (chats.length) {
+            loadChatThread((currentChat && currentChat.id) || chats[0].id);
+        }
+        renderHistoryList();
+        await ref.set({
+            chats: merged,
+            savedAt: Date.now(),
+            email: user.email || ""
+        }, { merge: true });
+    } catch (e) {
+        console.warn("Cloud history sync failed (local history kept):", e);
+    }
+}
+
+function scheduleCloudSave() {
+    if (!firebaseReady || !fbUser || !fbDb || suppressCloudSave) return;
+    if (cloudSaveTimer) clearTimeout(cloudSaveTimer);
+    cloudSaveTimer = setTimeout(() => {
+        if (!fbUser || !fbDb) return;
+        fbDb.collection("users").doc(fbUser.uid).set({
+            chats: chats,
+            savedAt: Date.now(),
+            email: fbUser.email || ""
+        }, { merge: true }).catch((e) => console.warn("Cloud save failed:", e));
+    }, 1500);
+}
+
+function firebaseSignIn() {
+    if (!fbAuth) return false;
+    const provider = new firebase.auth.GoogleAuthProvider();
+    fbAuth.signInWithPopup(provider).catch((err) => {
+        const code = err && err.code ? err.code : "";
+        if (code.indexOf("popup") !== -1 || code === "auth/operation-not-supported-in-this-environment") {
+            fbAuth.signInWithRedirect(provider).catch((e) => console.warn("Firebase redirect failed:", e));
+        } else {
+            console.warn("Firebase sign-in failed:", err);
+        }
+    });
+    return true;
+}
+
+function firebaseSignOut() {
+    if (fbAuth && fbUser) {
+        fbUser = null;
+        fbAuth.signOut().catch((e) => console.warn("Firebase sign-out:", e));
+    }
+}
+
 function triggerGoogleSignInFlow() {
+    if (firebaseReady && firebaseSignIn()) return;
     if (userSettings.googleClientId && window.google && window.google.accounts && window.google.accounts.id) {
         try {
             initGoogleIdentityIfConfigured();
@@ -420,6 +551,7 @@ function initChatHistory() {
 
 function saveChats() {
     localStorage.setItem(STORAGE_CHATS_KEY, JSON.stringify(chats));
+    scheduleCloudSave();
 }
 
 function createNewChatThread() {
@@ -1134,11 +1266,13 @@ function setupEventListeners() {
 
     if (signOutBtn) {
         signOutBtn.addEventListener("click", () => {
+            firebaseSignOut();
             saveUserToStorage(null);
         });
     }
     if (modalSignOutBtn) {
         modalSignOutBtn.addEventListener("click", () => {
+            firebaseSignOut();
             saveUserToStorage(null);
         });
     }
