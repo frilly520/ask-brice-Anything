@@ -352,6 +352,12 @@
     buildForm();
     var btn = document.getElementById('makesItTalkBtn');
     if (btn) btn.addEventListener('click', openVideoModal);
+    var menuItem = document.getElementById('menuMakesItTalk');
+    if (menuItem) menuItem.addEventListener('click', function () {
+        var menu = document.getElementById('plusPopupMenu');
+        if (menu) menu.classList.add('hidden');
+        openVideoModal();
+    });
     if (openBtn) openBtn.addEventListener('click', openVideo);
     var close = document.getElementById('closeMakesItTalkModal');
     if (close) close.addEventListener('click', closeVideoModal);

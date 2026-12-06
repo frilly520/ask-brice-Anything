@@ -13,7 +13,7 @@
     "use strict";
 
     const LIVE_WS_BASE = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained";
-    const AVATAR_STORAGE_KEY = "askbrice_avatar";
+    const AVATAR_STORAGE_KEY = "askbrice_avatar_v2";
     const VOICE_STORAGE_KEY = "askbrice_live_voice";
     const LOGO_SRC = "assets/brain-logo.png";
 
@@ -24,7 +24,7 @@
     const BG_COLORS = ["#151619", "#202227", "#0e2438", "#0f2a3a", "#3a2f10", "#101010"];
 
     const avatarDefaults = {
-        style: "character",      // character | human (realistic drawn)
+        style: "photo",          // photo (real human) | character | human (drawn)
         skin: SKIN_TONES[2],
         hairStyle: "flat",       // none | flat | mohawk | mullet
         hairColor: HAIR_COLORS[0],
@@ -171,6 +171,7 @@
             return;
         }
         const s = avatarState;
+        if (s.style === "photo") { renderPhotoAvatar(); return; }
         if (s.style === "human") { renderHumanAvatar(); return; }
         els.avatarStage.innerHTML = `
         <svg id="liveAvatarSvg" viewBox="0 0 200 200" width="200" height="200" role="img" aria-label="Brice avatar">
@@ -194,6 +195,20 @@
             ${facialHairLayer()}
             ${glassesLayer()}
         </svg>`;
+    }
+
+    /* =====================================================
+       PHOTO AVATAR (real human photograph — the default)
+       Speaking/listening animation is applied to the img
+       by animationLoop (glow + subtle scale), since a photo
+       has no SVG mouth to drive.
+    ===================================================== */
+    function renderPhotoAvatar() {
+        els.avatarStage.innerHTML = `
+        <div class="liveHumanWrap">
+            <img id="liveHumanImg" src="assets/live-human.jpg" alt="Live Talk host" class="liveHumanImg" onerror="this.onerror=null;this.src='${LOGO_SRC}';">
+            <div class="liveHumanRing"></div>
+        </div>`;
     }
 
     /* =====================================================
@@ -337,9 +352,24 @@
         const mouthFlat = document.getElementById("mouthFlat");
         const mouthGrin = document.getElementById("mouthGrin");
         const pulse = document.getElementById("avatarPulse");
-        if (!mouthOpen) return;
-
-        if (modelSpeaking) {
+        if (!mouthOpen) {
+            // Photo avatar: glow + subtle scale while speaking.
+            const photo = document.getElementById("liveHumanImg");
+            if (photo) {
+                if (modelSpeaking) {
+                    const boost = Math.min(0.05, 0.015 + outRms * 0.12);
+                    photo.style.transform = "scale(" + (1 + boost).toFixed(3) + ")";
+                    photo.style.boxShadow = "0 0 " + Math.round(18 + outRms * 160) + "px rgba(0,163,255,0.75)";
+                    if (photo.parentElement) photo.parentElement.classList.add("speaking");
+                    if (callActive) setStatusThrottled("Speaking");
+                } else {
+                    photo.style.transform = "scale(1)";
+                    photo.style.boxShadow = (callActive && micLevel > 0.03) ? "0 0 14px rgba(0,163,255,0.45)" : "none";
+                    if (photo.parentElement) photo.parentElement.classList.remove("speaking");
+                    if (callActive) setStatusThrottled("Listening");
+                }
+            }
+        } else if (modelSpeaking) {
             const h = Math.min(13, 2 + outRms * 60);
             mouthOpen.setAttribute("ry", h.toFixed(1));
             mouthOpen.style.display = "";
@@ -711,12 +741,61 @@
     }
 
     /* =====================================================
+       VOICE PREVIEW — plays a short sample line in the
+       selected voice via /api/voice-preview (Gemini TTS),
+       so a voice can be heard before starting a call.
+    ===================================================== */
+    let previewAudio = null;
+    function pcmToWavUrl(base64, sampleRate) {
+        const raw = atob(base64);
+        const bytes = new Uint8Array(raw.length);
+        for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+        const wav = new ArrayBuffer(44 + bytes.length);
+        const v = new DataView(wav);
+        const wstr = (off, s) => { for (let i = 0; i < s.length; i++) v.setUint8(off + i, s.charCodeAt(i)); };
+        wstr(0, "RIFF"); v.setUint32(4, 36 + bytes.length, true); wstr(8, "WAVEfmt ");
+        v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+        v.setUint32(24, sampleRate, true); v.setUint32(28, sampleRate * 2, true);
+        v.setUint16(32, 2, true); v.setUint16(34, 16, true); wstr(36, "data");
+        v.setUint32(40, bytes.length, true);
+        new Uint8Array(wav, 44).set(bytes);
+        return URL.createObjectURL(new Blob([wav], { type: "audio/wav" }));
+    }
+
+    async function previewVoice() {
+        const btn = els.voicePreviewBtn, status = els.voicePreviewStatus;
+        const voice = (els.liveVoiceSelect && els.liveVoiceSelect.value) || "Charon";
+        if (previewAudio) { try { previewAudio.pause(); } catch (e) {} previewAudio = null; }
+        if (btn) { btn.disabled = true; btn.textContent = "⏳ Loading…"; }
+        if (status) status.textContent = "";
+        try {
+            const resp = await fetch("/api/voice-preview", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ voiceName: voice, customApiKey: currentCustomApiKey() })
+            });
+            const data = await resp.json().catch(() => null);
+            if (!resp.ok || !data || !data.audio) {
+                throw new Error((data && data.error && data.error.message) || "Preview failed");
+            }
+            previewAudio = new Audio(pcmToWavUrl(data.audio, data.sampleRate || 24000));
+            previewAudio.play();
+            if (status) status.textContent = "Playing " + voice + "…";
+            previewAudio.onended = () => { if (status) status.textContent = ""; };
+        } catch (err) {
+            if (status) status.textContent = "Preview failed: " + err.message;
+        } finally {
+            if (btn) { btn.disabled = false; btn.textContent = "▶ Preview Voice"; }
+        }
+    }
+
+    /* =====================================================
        INIT
     ===================================================== */
     function init() {
         [
             "liveModal", "liveStatus", "liveStatusDot", "liveStartBtn", "liveEndBtn",
-            "liveVoiceSelect", "avatarStage", "avatarStyleSelect", "hairStyleSelect", "glassesSelect",
+            "liveVoiceSelect", "voicePreviewBtn", "voicePreviewStatus", "avatarStage", "avatarStyleSelect", "hairStyleSelect", "glassesSelect",
             "facialHairSelect", "expressionSelect", "useLogoToggle"
         ].forEach((id) => { els[id] = $(id); });
 
@@ -742,6 +821,7 @@
         if (closeBtn) closeBtn.addEventListener("click", closePanel);
         els.liveModal.addEventListener("click", (e) => { if (e.target === els.liveModal) closePanel(); });
 
+        if (els.voicePreviewBtn) els.voicePreviewBtn.addEventListener("click", previewVoice);
         if (els.liveStartBtn) els.liveStartBtn.addEventListener("click", startCall);
         if (els.liveEndBtn) els.liveEndBtn.addEventListener("click", endCall);
 

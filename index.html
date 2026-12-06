@@ -122,7 +122,6 @@
 
             <div class="headerRight">
                 <button id="liveTalkBtn" class="liveTalkButton" title="Live Talk - realtime voice conversation" type="button">🎙️ Live Talk</button>
-                <button id="makesItTalkBtn" class="liveTalkButton" title="Brice Makes It Talk - photo to video and sing" type="button">🎬 Brice Makes It Talk</button>
                 <button id="headerAuthBadge" class="headerAuthBadge" title="Account &amp; Sign-In" type="button">
                     <img id="headerUserAvatar" src="" alt="" class="headerUserAvatar hidden">
                     <span id="headerAuthText">Sign In</span>
@@ -206,6 +205,13 @@
                         <span>Insert a preset starter prompt</span>
                     </div>
                 </button>
+                <button id="menuMakesItTalk" class="plusMenuItem" type="button" role="menuitem">
+                    <span class="plusMenuIcon">🎬</span>
+                    <div class="plusMenuText">
+                        <strong>Brice Makes It Talk</strong>
+                        <span>Make a photo talk or sing</span>
+                    </div>
+                </button>
             </div>
 
             <!-- Quick Prompts Sub-Popover -->
@@ -235,10 +241,7 @@
 
                 <!-- Send Button on Right Side -->
                 <button id="sendBtn" class="circleButton sendButton" type="button" title="Send Message" aria-label="Send Message">
-                    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
-                        <line x1="22" y1="2" x2="11" y2="13"></line>
-                        <polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>
-                    </svg>
+                    <img src="icons/icon-192.png" alt="" class="sendBrainIcon">
                 </button>
             </div>
         </footer>
@@ -295,6 +298,8 @@
                     <option value="Sulafat">Sulafat — Warm</option>
                 </select>
                 <p class="settingSubtext">Voice changes apply on the next call — a fresh session token is minted with the new voice locked in.</p>
+                <button id="voicePreviewBtn" class="voicePreviewBtn" type="button">▶ Preview Voice</button>
+                <span id="voicePreviewStatus" class="voicePreviewStatus"></span>
             </div>
 
             <div class="liveCallActions">
@@ -308,6 +313,7 @@
                     <div class="settingGroup">
                         <label for="avatarStyleSelect">AVATAR STYLE</label>
                         <select id="avatarStyleSelect" class="selectInput">
+                            <option value="photo">Real Human (photo)</option>
                             <option value="character">Character (cartoon guy)</option>
                             <option value="human">Human (realistic drawn)</option>
                         </select>
