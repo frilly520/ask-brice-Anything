@@ -69,49 +69,61 @@ export default async function handler(req, res) {
     const payload = {
       contents,
       system_instruction: { parts: [{ text: systemParts.join("\n\n") }] },
+      // Voice replies are short by design — cap generation so the model
+      // stops fast instead of composing an essay HA has to wait on.
+      generationConfig: { maxOutputTokens: 300 },
     };
 
-    const modelsToTry = ["gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-2.5-flash"];
-    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    // Assemble the spoken answer from ALL of the model's text parts,
+    // skipping any "thought" parts. Gemini 3 models can return their
+    // internal reasoning as the first part (it literally starts with
+    // "I ..."), and the actual answer lives in the parts after it —
+    // taking only parts[0] is what produced the one-word "I" reply.
+    const extractReply = (data) => {
+      const parts = data.candidates?.[0]?.content?.parts;
+      if (!Array.isArray(parts)) return null;
+      const text = parts
+        .filter((p) => p && !p.thought && typeof p.text === "string")
+        .map((p) => p.text)
+        .join("")
+        .trim();
+      return text || null;
+    };
+
+    // Voice can't wait on the chat endpoint's retry ladder. Lead with
+    // the fast lite model, one try per model, tight timeouts, no
+    // sleep-and-retry — worst case is bounded, typical case is seconds.
+    const modelsToTry = ["gemini-3.5-flash-lite", "gemini-2.5-flash-lite", "gemini-2.5-flash"];
     let replyText = null;
     let lastStatus = 502;
     let lastError = "Gemini API error";
 
     for (const modelName of modelsToTry) {
-      for (let tryNum = 0; tryNum < 2 && replyText === null; tryNum++) {
-        const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), 15000);
-        try {
-          const response = await fetch(
-            `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${apiKey}`,
-            {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify(payload),
-              signal: controller.signal,
-            }
-          );
-          const data = await response.json();
-          if (response.ok) {
-            replyText = data.candidates?.[0]?.content?.parts?.[0]?.text || "Brice remained silent.";
-            break;
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 10000);
+      try {
+        const response = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${apiKey}`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload),
+            signal: controller.signal,
           }
-          lastStatus = response.status;
-          lastError = data.error?.message || lastError;
-          if ((response.status === 429 || response.status === 503) && tryNum === 0) {
-            await sleep(2000);
-            continue;
-          }
+        );
+        const data = await response.json();
+        if (response.ok) {
+          replyText = extractReply(data) || "Brice remained silent.";
           break;
-        } catch (fetchErr) {
-          lastStatus = 504;
-          lastError = fetchErr.name === "AbortError" ? "Gemini took too long to answer." : (fetchErr.message || lastError);
-          break;
-        } finally {
-          clearTimeout(timer);
         }
+        lastStatus = response.status;
+        lastError = data.error?.message || lastError;
+      } catch (fetchErr) {
+        lastStatus = 504;
+        lastError = fetchErr.name === "AbortError" ? "Gemini took too long to answer." : (fetchErr.message || lastError);
+      } finally {
+        clearTimeout(timer);
       }
-      if (replyText !== null) break;
     }
 
     if (replyText === null) {
