@@ -93,7 +93,7 @@ export default async function handler(req, res) {
     // Voice can't wait on the chat endpoint's retry ladder. Lead with
     // the fast lite model, one try per model, tight timeouts, no
     // sleep-and-retry — worst case is bounded, typical case is seconds.
-    const modelsToTry = ["gemini-3.5-flash-lite", "gemini-2.5-flash-lite", "gemini-2.5-flash"];
+    const modelsToTry = ["gemini-3.5-flash-lite", "gemini-3.8-flash"];
     let replyText = null;
     let lastStatus = 502;
     let lastError = "Gemini API error";
