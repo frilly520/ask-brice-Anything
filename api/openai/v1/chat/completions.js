@@ -45,6 +45,12 @@ export default async function handler(req, res) {
     // Split system vs conversation turns. HA may send its own system
     // prompt (exposed-entity context etc.) — keep it, but the bridge
     // rules above take precedence and are placed last.
+    // SPEED (2026-12-09): HA's system prompt can run to thousands of
+    // tokens of exposed-entity context and its chat log can be long —
+    // both are pure latency on a voice call that needs 1-3 sentences.
+    // Trim the HA system prompt to 600 chars, keep only the last 6
+    // conversation turns, and cap each turn at 2000 chars. The bridge
+    // instruction itself is never trimmed.
     const systemParts = [];
     const contents = [];
     for (const msg of messages) {
@@ -53,11 +59,11 @@ export default async function handler(req, res) {
         : String(msg.content ?? "");
       if (!text.trim()) continue;
       if (msg.role === "system" || msg.role === "developer") {
-        systemParts.push(text);
+        systemParts.push(text.slice(0, 600));
       } else {
         contents.push({
           role: msg.role === "assistant" ? "model" : "user",
-          parts: [{ text }],
+          parts: [{ text: text.slice(0, 2000) }],
         });
       }
     }
@@ -67,11 +73,13 @@ export default async function handler(req, res) {
     systemParts.push(BRIDGE_SYSTEM);
 
     const payload = {
-      contents,
+      contents: contents.slice(-6),
       system_instruction: { parts: [{ text: systemParts.join("\n\n") }] },
       // Voice replies are short by design — cap generation so the model
       // stops fast instead of composing an essay HA has to wait on.
-      generationConfig: { maxOutputTokens: 300 },
+      // 150 tokens is plenty for 1-3 spoken sentences; 300 was paying
+      // for an essay the Echo never got to finish saying.
+      generationConfig: { maxOutputTokens: 150 },
     };
 
     // Assemble the spoken answer from ALL of the model's text parts,
@@ -90,17 +98,26 @@ export default async function handler(req, res) {
       return text || null;
     };
 
-    // Voice can't wait on the chat endpoint's retry ladder. Lead with
-    // the fast lite model, one try per model, tight timeouts, no
-    // sleep-and-retry — worst case is bounded, typical case is seconds.
+    // Voice can't wait on the chat endpoint's retry ladder, and it
+    // can't wait on a slow model either. Race both models in parallel
+    // and take whichever answers first — sequential fallback meant the
+    // reply always paid the slow model's full time before the second
+    // one even started. 8s per attempt, loser aborted on first success.
+    // NOTE: thinkingConfig is deliberately NOT set here — Gemini 3
+    // uses thinkingLevel, not thinkingBudget, and a wrong field risks
+    // breaking both calls at once. The token cap + prompt trim above
+    // are the safe speed wins; verify thinking behaviour live before
+    // touching generationConfig again.
     const modelsToTry = ["gemini-3.5-flash-lite", "gemini-3.8-flash"];
     let replyText = null;
     let lastStatus = 502;
     let lastError = "Gemini API error";
 
-    for (const modelName of modelsToTry) {
+    const controllers = [];
+    const tryModel = async (modelName) => {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 10000);
+      controllers.push(controller);
+      const timer = setTimeout(() => controller.abort(), 8000);
       try {
         const response = await fetch(
           `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${apiKey}`,
@@ -113,17 +130,31 @@ export default async function handler(req, res) {
         );
         const data = await response.json();
         if (response.ok) {
-          replyText = extractReply(data) || "Brice remained silent.";
-          break;
+          return extractReply(data) || "Brice remained silent.";
         }
-        lastStatus = response.status;
-        lastError = data.error?.message || lastError;
+        const err = new Error(data.error?.message || "Gemini API error");
+        err.status = response.status;
+        throw err;
       } catch (fetchErr) {
-        lastStatus = 504;
-        lastError = fetchErr.name === "AbortError" ? "Gemini took too long to answer." : (fetchErr.message || lastError);
+        if (fetchErr.status) throw fetchErr;
+        const err = new Error(
+          fetchErr.name === "AbortError" ? "Gemini took too long to answer." : (fetchErr.message || "Gemini API error")
+        );
+        err.status = 504;
+        throw err;
       } finally {
         clearTimeout(timer);
       }
+    };
+
+    try {
+      replyText = await Promise.any(modelsToTry.map(tryModel));
+    } catch (aggErr) {
+      const first = aggErr?.errors?.[0];
+      lastStatus = first?.status || 502;
+      lastError = first?.message || lastError;
+    } finally {
+      for (const c of controllers) c.abort();
     }
 
     if (replyText === null) {
