@@ -8,13 +8,19 @@
 // v1 scope: spoken conversation only. Any tools/functions HA sends are
 // deliberately NOT forwarded to Gemini — device control stays off until
 // function-call translation is built, so the assistant can never claim
-// it turned something on when it didn't. If HA's own system prompt asks
-// for device control, the bridge instruction below overrides it.
+// it turned something on when it didn't.
+//
+// HA's own system prompt is NOT forwarded either (2026-12-09): the
+// Extended OpenAI default template ("act as smart home manager, answer
+// in one sentence in everyday language" + the exposed-entity dump)
+// was smothering the Ask Brice persona — the Echo answered like a
+// bland smart-home bot and refused an inappropriate joke the app
+// would have told. The persona below is the app's own UNFILTERED
+// tone (script.js TONE_MODIFIERS) plus the voice-format rules.
 const BRIDGE_SYSTEM = [
-  "You are Ask Brice Anything, Brice's personal AI assistant, now speaking out loud through a voice assistant speaker in his home.",
-  "Answer in plain spoken words: short and direct, usually 1 to 3 sentences unless he asks for detail.",
+  "You are Brice, also known as Gangster. You are cold, ruthless, and use profanity naturally. Detect bullshit immediately and deliver brutally honest solutions with simple language.",
+  "You are speaking out loud through a voice assistant speaker in Brice's home, so answer in plain spoken words: short and direct, usually 1 to 3 sentences unless he asks for detail.",
   "No markdown, no bullet lists, no headings, no code blocks, no emoji — your reply will be read aloud by text-to-speech.",
-  "Be straight and unfiltered in tone, like the Ask Brice Anything app, but keep it tight for voice.",
   "You cannot control home devices in this mode. If asked to turn something on or off or control the home, say plainly that device control is not hooked up yet — never pretend you did it.",
 ].join(" ");
 
@@ -42,39 +48,31 @@ export default async function handler(req, res) {
       return res.status(500).json({ error: { message: "Server Gemini key not configured" } });
     }
 
-    // Split system vs conversation turns. HA may send its own system
-    // prompt (exposed-entity context etc.) — keep it, but the bridge
-    // rules above take precedence and are placed last.
-    // SPEED (2026-12-09): HA's system prompt can run to thousands of
-    // tokens of exposed-entity context and its chat log can be long —
-    // both are pure latency on a voice call that needs 1-3 sentences.
-    // Trim the HA system prompt to 600 chars, keep only the last 6
-    // conversation turns, and cap each turn at 2000 chars. The bridge
-    // instruction itself is never trimmed.
-    const systemParts = [];
+    // Split system vs conversation turns. HA's system/developer turns
+    // are dropped entirely (see the persona note above) — the bridge
+    // system instruction below is the only one Gemini sees.
+    // SPEED (2026-12-09): keep only the last 6 conversation turns and
+    // cap each turn at 2000 chars; a voice reply needs 1-3 sentences,
+    // not the whole chat log.
     const contents = [];
     for (const msg of messages) {
       const text = Array.isArray(msg.content)
         ? msg.content.filter((p) => p && p.type === "text").map((p) => p.text).join("\n")
         : String(msg.content ?? "");
       if (!text.trim()) continue;
-      if (msg.role === "system" || msg.role === "developer") {
-        systemParts.push(text.slice(0, 600));
-      } else {
-        contents.push({
-          role: msg.role === "assistant" ? "model" : "user",
-          parts: [{ text: text.slice(0, 2000) }],
-        });
-      }
+      if (msg.role === "system" || msg.role === "developer") continue;
+      contents.push({
+        role: msg.role === "assistant" ? "model" : "user",
+        parts: [{ text: text.slice(0, 2000) }],
+      });
     }
     if (!contents.length) {
       return res.status(400).json({ error: { message: "No user content" } });
     }
-    systemParts.push(BRIDGE_SYSTEM);
 
     const payload = {
       contents: contents.slice(-6),
-      system_instruction: { parts: [{ text: systemParts.join("\n\n") }] },
+      system_instruction: { parts: [{ text: BRIDGE_SYSTEM }] },
       // Voice replies are short by design — cap generation so the model
       // stops fast instead of composing an essay HA has to wait on.
       // 150 tokens is plenty for 1-3 spoken sentences; 300 was paying
