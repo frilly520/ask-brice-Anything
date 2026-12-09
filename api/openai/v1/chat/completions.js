@@ -98,32 +98,49 @@ export default async function handler(req, res) {
     };
 
     // Voice can't wait on the chat endpoint's retry ladder, and it
-    // can't wait on a slow model either. Race both models in parallel
+    // can't wait on a slow model either. Race the models in parallel
     // and take whichever answers first — sequential fallback meant the
     // reply always paid the slow model's full time before the second
-    // one even started. 8s per attempt, loser aborted on first success.
-    // NOTE: thinkingConfig is deliberately NOT set here — Gemini 3
-    // uses thinkingLevel, not thinkingBudget, and a wrong field risks
-    // breaking both calls at once. The token cap + prompt trim above
-    // are the safe speed wins; verify thinking behaviour live before
-    // touching generationConfig again.
-    const modelsToTry = ["gemini-3.5-flash-lite", "gemini-3.8-flash"];
+    // one even started. Losers are aborted on first success.
+    //
+    // LATENCY (2026-12-09 afternoon): Gemini upstream degraded hard —
+    // five test calls ran 6.6 / 1.4 / 5.3 / 8.2 / 7.7s, so the old 8s
+    // abort was converting slow successes into "took too long" errors.
+    // Two changes: (1) per-attempt timeout is now 20s — HA allows 90s
+    // of thinking time, so a slow answer beats a dead pipeline;
+    // (2) two of the three racers send thinkingLevel "low" (Gemini 3's
+    // thinking control) because voice Q&A doesn't need deep thought
+    // and the thinking phase is pure latency. The third racer sends
+    // the plain payload untouched, so if the thinking field is ever
+    // rejected, that racer still answers and nothing regresses.
+    const lowThinkingPayload = {
+      ...payload,
+      generationConfig: {
+        ...payload.generationConfig,
+        thinkingConfig: { thinkingLevel: "low" },
+      },
+    };
+    const racers = [
+      { model: "gemini-3.5-flash-lite", body: lowThinkingPayload },
+      { model: "gemini-3.8-flash", body: lowThinkingPayload },
+      { model: "gemini-3.5-flash-lite", body: payload },
+    ];
     let replyText = null;
     let lastStatus = 502;
     let lastError = "Gemini API error";
 
     const controllers = [];
-    const tryModel = async (modelName) => {
+    const tryModel = async ({ model: modelName, body }) => {
       const controller = new AbortController();
       controllers.push(controller);
-      const timer = setTimeout(() => controller.abort(), 8000);
+      const timer = setTimeout(() => controller.abort(), 20000);
       try {
         const response = await fetch(
           `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${apiKey}`,
           {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(payload),
+            body: JSON.stringify(body),
             signal: controller.signal,
           }
         );
@@ -147,7 +164,7 @@ export default async function handler(req, res) {
     };
 
     try {
-      replyText = await Promise.any(modelsToTry.map(tryModel));
+      replyText = await Promise.any(racers.map(tryModel));
     } catch (aggErr) {
       const first = aggErr?.errors?.[0];
       lastStatus = first?.status || 502;
