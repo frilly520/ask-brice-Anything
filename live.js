@@ -13,7 +13,6 @@
     "use strict";
 
     const LIVE_WS_BASE = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained";
-    const AVATAR_STORAGE_KEY = "askbrice_avatar_v2";
     const VOICE_STORAGE_KEY = "askbrice_live_voice";
     const SIMLI_KEY_STORAGE_KEY = "askbrice_simli_key";
     const SIMLI_FACE_STORAGE_KEY = "askbrice_simli_face";
@@ -25,63 +24,8 @@
     let simliSpeakUntil = 0;
     let simliRms = 0;
     let simliByteBuf = new Uint8Array(0);
-    const LOGO_SRC = "assets/brain-logo.png";
 
-    /* ---------------- Avatar state ---------------- */
-    const SKIN_TONES = ["#ffe0bd", "#f1c27d", "#e0ac69", "#c68642", "#8d5524", "#5c3836"];
-    const HAIR_COLORS = ["#111111", "#3b2a1a", "#7a4a21", "#b5521c", "#c0c0c0", "#ffd700"];
-    const SHIRT_COLORS = ["#00a3ff", "#202227", "#2589ff", "#2e9e5b", "#ffd700", "#7a3cff", "#f2f2f2"];
-    const BG_COLORS = ["#151619", "#202227", "#0e2438", "#0f2a3a", "#3a2f10", "#101010"];
-
-    const avatarDefaults = {
-        style: "photo",          // photo (real human) | character | human (drawn)
-        skin: SKIN_TONES[2],
-        hairStyle: "flat",       // none | flat | mohawk | mullet
-        hairColor: HAIR_COLORS[0],
-        glasses: "none",         // none | round | square | seventies
-        facialHair: "none",      // none | toothbrush | mustache | beard
-        shirt: SHIRT_COLORS[0],
-        background: BG_COLORS[0],
-        expression: "flat",      // flat | grin
-        useLogo: false
-    };
-
-    // One-tap Lux look: black mullet, thick 70s frames, toothbrush
-    // mustache, white tank, flat expression, human style.
-    const LUX_PRESET = {
-        style: "human",
-        skin: SKIN_TONES[1],
-        hairStyle: "mullet",
-        hairColor: "#111111",
-        glasses: "seventies",
-        facialHair: "toothbrush",
-        shirt: "#f2f2f2",
-        background: "#101010",
-        expression: "flat",
-        useLogo: false
-    };
-
-    // Lighten (positive pct) or darken a #rrggbb colour for shading.
-    function shade(hex, pct) {
-        const n = parseInt(hex.slice(1), 16);
-        let r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
-        const t = pct < 0 ? 0 : 255;
-        const p = Math.abs(pct) / 100;
-        r = Math.round((t - r) * p) + r;
-        g = Math.round((t - g) * p) + g;
-        b = Math.round((t - b) * p) + b;
-        return "#" + ((1 << 24) + (r << 16) + (g << 8) + b).toString(16).slice(1);
-    }
-
-    let avatarState = { ...avatarDefaults };
-    try {
-        const saved = JSON.parse(localStorage.getItem(AVATAR_STORAGE_KEY) || "null");
-        if (saved && typeof saved === "object") avatarState = { ...avatarDefaults, ...saved };
-    } catch (e) { /* keep defaults */ }
-
-    function saveAvatarState() {
-        try { localStorage.setItem(AVATAR_STORAGE_KEY, JSON.stringify(avatarState)); } catch (e) {}
-    }
+    let avatarRig = null;   // layered canvas rig from avatar-rig.js
 
     /* ---------------- DOM refs ---------------- */
     const $ = (id) => document.getElementById(id);
@@ -103,7 +47,6 @@
     let micLevel = 0;
     let loudMicSince = 0;
     let rafId = null;
-    let blinkTimer = null;
 
     function setStatus(text, mode) {
         if (!els.liveStatus) return;
@@ -114,256 +57,20 @@
     }
 
     /* =====================================================
-       AVATAR RENDERING (inline SVG)
+       AVATAR — layered canvas rig (avatar-rig.js)
+       Base portrait + blink + viseme mouth, drawn from
+       the playback analyser in the animation loop below.
     ===================================================== */
-    function hairBackLayer() {
-        // Mullet: hair falling behind the head/shoulders, drawn first.
-        if (avatarState.hairStyle !== "mullet") return "";
-        return `<path d="M62,58 L62,150 Q100,168 138,150 L138,58 Q100,38 62,58 Z" fill="${avatarState.hairColor}"/>`;
-    }
-
-    function hairTopLayer() {
-        const c = avatarState.hairColor;
-        switch (avatarState.hairStyle) {
-            case "flat":
-                return `<path d="M64,66 Q66,34 100,34 Q134,34 136,66 Q118,52 100,52 Q82,52 64,66 Z" fill="${c}"/>`;
-            case "mohawk":
-                return `<path d="M64,66 Q66,36 100,34 Q134,36 136,66 Q118,54 100,54 Q82,54 64,66 Z" fill="${c}" opacity="0.35"/>
-                        <rect x="91" y="8" width="18" height="44" rx="8" fill="${c}"/>`;
-            case "mullet":
-                return `<path d="M64,66 Q66,34 100,34 Q134,34 136,66 Q118,52 100,52 Q82,52 64,66 Z" fill="${c}"/>`;
-            default:
-                return "";
-        }
-    }
-
-    function glassesLayer() {
-        const stroke = "#0a0a0a";
-        switch (avatarState.glasses) {
-            case "round":
-                return `<g fill="rgba(255,255,255,0.06)" stroke="${stroke}" stroke-width="3">
-                          <circle cx="82" cy="96" r="14"/><circle cx="118" cy="96" r="14"/>
-                          <line x1="96" y1="96" x2="104" y2="96" stroke="${stroke}" stroke-width="3"/>
-                        </g>`;
-            case "square":
-                return `<g fill="rgba(255,255,255,0.06)" stroke="${stroke}" stroke-width="3">
-                          <rect x="67" y="83" width="30" height="24" rx="3"/><rect x="103" y="83" width="30" height="24" rx="3"/>
-                          <line x1="97" y1="92" x2="103" y2="92" stroke="${stroke}" stroke-width="3"/>
-                        </g>`;
-            case "seventies":
-                return `<g fill="rgba(255,255,255,0.08)" stroke="${stroke}" stroke-width="5">
-                          <rect x="63" y="78" width="34" height="32" rx="9"/><rect x="103" y="78" width="34" height="32" rx="9"/>
-                          <line x1="97" y1="88" x2="103" y2="88" stroke="${stroke}" stroke-width="5"/>
-                        </g>`;
-            default:
-                return "";
-        }
-    }
-
-    function facialHairLayer() {
-        const c = avatarState.hairColor;
-        switch (avatarState.facialHair) {
-            case "toothbrush":
-                return `<rect x="92" y="112" width="16" height="6" rx="2" fill="${c}"/>`;
-            case "mustache":
-                return `<path d="M84,114 Q100,108 116,114 Q108,120 100,117 Q92,120 84,114 Z" fill="${c}"/>`;
-            case "beard":
-                return `<path d="M68,100 Q70,142 100,146 Q130,142 132,100 Q130,128 100,130 Q70,128 68,100 Z" fill="${c}" opacity="0.92"/>`;
-            default:
-                return "";
-        }
-    }
-
     function renderAvatar() {
-        if (!els.avatarStage) return;
-        if (avatarState.useLogo) {
-            els.avatarStage.innerHTML = `<img src="${LOGO_SRC}" alt="Brice" class="liveLogoImg" onerror="this.style.display='none'">`;
-            return;
-        }
-        const s = avatarState;
-        if (s.style === "photo") { renderPhotoAvatar(); return; }
-        if (s.style === "human") { renderHumanAvatar(); return; }
-        els.avatarStage.innerHTML = `
-        <svg id="liveAvatarSvg" viewBox="0 0 200 200" width="200" height="200" role="img" aria-label="Brice avatar">
-            <rect x="0" y="0" width="200" height="200" fill="${s.background}"/>
-            <circle id="avatarPulse" cx="100" cy="102" r="86" fill="none" stroke="#00d2ff" stroke-width="2" opacity="0"/>
-            ${hairBackLayer()}
-            <path d="M100,150 L100,168 M70,200 L74,168 Q100,156 126,168 L130,200 Z" fill="${s.shirt}"/>
-            <rect x="88" y="138" width="24" height="22" rx="6" fill="${s.skin}"/>
-            <ellipse cx="100" cy="96" rx="38" ry="44" fill="${s.skin}"/>
-            <ellipse cx="62" cy="98" rx="6" ry="10" fill="${s.skin}"/>
-            <ellipse cx="138" cy="98" rx="6" ry="10" fill="${s.skin}"/>
-            ${hairTopLayer()}
-            <ellipse class="avatarEye" cx="85" cy="94" rx="4.4" ry="5.2" fill="#141414"/>
-            <ellipse class="avatarEye" cx="115" cy="94" rx="4.4" ry="5.2" fill="#141414"/>
-            <path d="M96,104 Q100,108 104,104" stroke="rgba(0,0,0,0.25)" stroke-width="2" fill="none" stroke-linecap="round"/>
-            <g id="avatarMouth">
-                <path id="mouthGrin" d="M84,122 Q100,134 116,122" stroke="#7a3b2e" stroke-width="3.4" fill="none" stroke-linecap="round" style="display:${s.expression === "grin" ? "" : "none"}"/>
-                <rect id="mouthFlat" x="88" y="121" width="24" height="3" rx="1.5" fill="#7a3b2e" style="display:${s.expression === "flat" ? "" : "none"}"/>
-                <ellipse id="mouthOpen" cx="100" cy="124" rx="9" ry="2" fill="#5e2318" style="display:none"/>
-            </g>
-            ${facialHairLayer()}
-            ${glassesLayer()}
-        </svg>`;
+        if (avatarRig) avatarRig.render();
     }
-
-    /* =====================================================
-       PHOTO AVATAR (real human photograph — the default)
-       Speaking/listening animation is applied to the img
-       by animationLoop (glow + subtle scale), since a photo
-       has no SVG mouth to drive.
-    ===================================================== */
-    const TALK_FRAMES = ["assets/live-human.jpg", "assets/live-human-talk1.jpg", "assets/live-human-talk2.jpg"];
-    let talkFrameIdx = 0;
-    let talkFrameAt = 0;
-    function renderPhotoAvatar() {
-        talkFrameIdx = 0;
-        els.avatarStage.innerHTML = `
-        <div class="liveHumanWrap">
-            <img id="liveHumanImg" src="${TALK_FRAMES[0]}" alt="Live Talk host" class="liveHumanImg liveHumanFrame" onerror="this.onerror=null;this.src='${LOGO_SRC}';">
-            <img id="liveHumanTalk1" src="${TALK_FRAMES[1]}" alt="" class="liveHumanImg liveHumanFrame liveHumanOverlay" onerror="this.style.display='none'">
-            <img id="liveHumanTalk2" src="${TALK_FRAMES[2]}" alt="" class="liveHumanImg liveHumanFrame liveHumanOverlay" onerror="this.style.display='none'">
-            <div class="liveHumanRing"></div>
-        </div>`;
-    }
-
-    // Pick the mouth frame from the model's voice level:
-    // quiet = closed, mid = lips parted, loud = mouth open.
-    function setTalkFrame(rms, speaking) {
-        let target = 0;
-        if (speaking) target = rms > 0.11 ? 2 : 1;
-        const now = Date.now();
-        if (target === talkFrameIdx || now - talkFrameAt < 70) return;
-        talkFrameIdx = target;
-        talkFrameAt = now;
-        const t1 = document.getElementById("liveHumanTalk1");
-        const t2 = document.getElementById("liveHumanTalk2");
-        if (t1) t1.style.opacity = target === 1 ? "1" : "0";
-        if (t2) t2.style.opacity = target === 2 ? "1" : "0";
-    }
-
-    /* =====================================================
-       HUMAN AVATAR (realistic drawn, gradient-shaded SVG)
-       Same customizer state, same mouth/blink ids as the
-       cartoon guy, so the call animation drives both.
-    ===================================================== */
-    function renderHumanAvatar() {
-        const s = avatarState;
-        const skinL = shade(s.skin, 22), skinD = shade(s.skin, -16), skinDD = shade(s.skin, -30);
-        const hairD = shade(s.hairColor, -25);
-        const lip = "#96564a", lipD = "#7c443b";
-
-        const hairBack = s.hairStyle === "mullet"
-            ? `<path d="M58,52 L56,158 Q100,176 144,158 L142,52 Q100,30 58,52 Z" fill="url(#hHair)"/>` : "";
-        let hairTop = "";
-        if (s.hairStyle === "flat" || s.hairStyle === "mullet") {
-            hairTop = `<path d="M63,74 Q60,30 100,28 Q140,30 137,74 Q128,50 108,47 Q84,45 63,74 Z" fill="url(#hHair)"/>
-                       <path d="M74,44 Q90,34 108,36 M84,38 Q100,32 118,37" stroke="rgba(255,255,255,0.13)" stroke-width="2" fill="none" stroke-linecap="round"/>`;
-        } else if (s.hairStyle === "mohawk") {
-            hairTop = `<path d="M63,74 Q60,32 100,30 Q140,32 137,74 Q128,52 108,49 Q84,47 63,74 Z" fill="url(#hHair)" opacity="0.3"/>
-                       <path d="M88,50 L90,10 Q100,4 110,10 L112,50 Q100,44 88,50 Z" fill="url(#hHair)"/>`;
-        }
-
-        let facial = "";
-        if (s.facialHair === "toothbrush") {
-            facial = `<rect x="91" y="117" width="18" height="7" rx="2.5" fill="${s.hairColor}"/>`;
-        } else if (s.facialHair === "mustache") {
-            facial = `<path d="M82,120 Q100,112 118,120 Q110,127 100,123 Q90,127 82,120 Z" fill="${s.hairColor}"/>`;
-        } else if (s.facialHair === "beard") {
-            facial = `<path d="M64,92 Q64,140 82,152 Q100,160 118,152 Q136,140 136,92 Q134,128 118,138 Q100,144 82,138 Q66,128 64,92 Z" fill="${s.hairColor}" opacity="0.94"/>`;
-        }
-
-        let glasses = "";
-        const gst = "#0b0b0d";
-        if (s.glasses === "round") {
-            glasses = `<g fill="rgba(200,225,255,0.07)" stroke="${gst}" stroke-width="2.6">
-                         <circle cx="83" cy="94" r="14.5"/><circle cx="117" cy="94" r="14.5"/>
-                         <line x1="97.5" y1="93" x2="102.5" y2="93"/><line x1="68.5" y1="92" x2="63" y2="90"/><line x1="131.5" y1="92" x2="137" y2="90"/>
-                       </g>`;
-        } else if (s.glasses === "square") {
-            glasses = `<g fill="rgba(200,225,255,0.07)" stroke="${gst}" stroke-width="2.6">
-                         <rect x="68" y="81" width="30" height="25" rx="3"/><rect x="102" y="81" width="30" height="25" rx="3"/>
-                         <line x1="98" y1="90" x2="102" y2="90"/><line x1="68" y1="89" x2="63" y2="87"/><line x1="132" y1="89" x2="137" y2="87"/>
-                       </g>`;
-        } else if (s.glasses === "seventies") {
-            glasses = `<g fill="rgba(200,225,255,0.08)" stroke="${gst}" stroke-width="5">
-                         <rect x="64" y="76" width="34" height="33" rx="10"/><rect x="102" y="76" width="34" height="33" rx="10"/>
-                         <line x1="98" y1="86" x2="102" y2="86"/><line x1="64" y1="85" x2="60" y2="83"/><line x1="136" y1="85" x2="140" y2="83"/>
-                       </g>`;
-        }
-
-        const eye = (cx) => `
-            <g class="eyeWrap">
-                <ellipse cx="${cx}" cy="94" rx="8.6" ry="5.4" fill="#f4f1ea"/>
-                <circle cx="${cx}" cy="94.4" r="4.1" fill="#4a3220"/>
-                <circle cx="${cx}" cy="94.4" r="2" fill="#0d0a08"/>
-                <circle cx="${cx + 1.6}" cy="92.6" r="1.1" fill="#ffffff" opacity="0.9"/>
-                <path d="M${cx - 8.6},92.4 Q${cx},87.6 ${cx + 8.6},92.4" stroke="${skinDD}" stroke-width="1.4" fill="none" opacity="0.55"/>
-            </g>`;
-
-        els.avatarStage.innerHTML = `
-        <svg id="liveAvatarSvg" viewBox="0 0 200 200" width="200" height="200" role="img" aria-label="Brice avatar (human)">
-            <defs>
-                <radialGradient id="hSkin" cx="50%" cy="38%" r="75%">
-                    <stop offset="0%" stop-color="${skinL}"/><stop offset="55%" stop-color="${s.skin}"/><stop offset="100%" stop-color="${skinD}"/>
-                </radialGradient>
-                <linearGradient id="hHair" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stop-color="${shade(s.hairColor, 18)}"/><stop offset="100%" stop-color="${hairD}"/>
-                </linearGradient>
-                <linearGradient id="hShirt" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stop-color="${shade(s.shirt, 10)}"/><stop offset="100%" stop-color="${shade(s.shirt, -14)}"/>
-                </linearGradient>
-            </defs>
-            <rect x="0" y="0" width="200" height="200" fill="${s.background}"/>
-            <circle id="avatarPulse" cx="100" cy="100" r="88" fill="none" stroke="#00d2ff" stroke-width="2" opacity="0"/>
-            ${hairBack}
-            <path d="M56,200 L64,168 Q100,152 136,168 L144,200 Z" fill="url(#hShirt)"/>
-            <path d="M86,140 L114,140 L112,166 Q100,171 88,166 Z" fill="${skinD}"/>
-            <path d="M88,148 Q100,156 112,148 L112,158 Q100,164 88,158 Z" fill="rgba(0,0,0,0.16)"/>
-            <ellipse cx="61.5" cy="96" rx="5.6" ry="10.5" fill="url(#hSkin)"/>
-            <ellipse cx="138.5" cy="96" rx="5.6" ry="10.5" fill="url(#hSkin)"/>
-            <ellipse cx="100" cy="94" rx="35" ry="47" fill="url(#hSkin)"/>
-            <ellipse cx="80" cy="112" rx="9" ry="6" fill="rgba(0,0,0,0.05)"/>
-            <ellipse cx="120" cy="112" rx="9" ry="6" fill="rgba(0,0,0,0.05)"/>
-            <ellipse cx="100" cy="52" rx="17" ry="9" fill="rgba(255,255,255,0.07)"/>
-            ${hairTop}
-            <path d="M72,80 Q83,75.4 94,79" stroke="${s.hairColor}" stroke-width="3.6" fill="none" stroke-linecap="round"/>
-            <path d="M106,79 Q117,75.4 128,80" stroke="${s.hairColor}" stroke-width="3.6" fill="none" stroke-linecap="round"/>
-            ${eye(83)}
-            ${eye(117)}
-            <path d="M100,96 L96.8,110 Q100,113.4 104,110.6" stroke="${skinDD}" stroke-width="1.6" fill="none" opacity="0.5" stroke-linecap="round"/>
-            <path d="M93.4,116.4 Q100,119 106.6,116.4" stroke="${skinDD}" stroke-width="1.3" fill="none" opacity="0.45" stroke-linecap="round"/>
-            <g id="avatarMouth">
-                <path id="mouthGrin" d="M86,129 Q100,139 114,129 Q100,134.6 86,129 Z" fill="${lip}" style="display:${s.expression === "grin" ? "" : "none"}"/>
-                <g id="mouthFlat" style="display:${s.expression === "flat" ? "" : "none"}">
-                    <path d="M87,130 Q100,127.6 113,130 Q100,133.4 87,130 Z" fill="${lip}"/>
-                    <path d="M87,130 Q100,131.4 113,130" stroke="${lipD}" stroke-width="1.1" fill="none"/>
-                </g>
-                <ellipse id="mouthOpen" cx="100" cy="130.6" rx="7.6" ry="2" fill="#571f16" style="display:none"/>
-            </g>
-            ${facial}
-            ${glasses}
-        </svg>`;
-    }
-
-    function startBlink() {
-        stopBlink();
-        blinkTimer = setInterval(() => {
-            const svg = document.getElementById("liveAvatarSvg");
-            if (svg) svg.classList.add("blinking");
-            document.querySelectorAll(".avatarEye").forEach((eye) => eye.setAttribute("ry", "0.5"));
-            setTimeout(() => {
-                if (svg) svg.classList.remove("blinking");
-                document.querySelectorAll(".avatarEye").forEach((eye) => eye.setAttribute("ry", "5.2"));
-            }, 130);
-        }, 3400);
-    }
-    function stopBlink() { if (blinkTimer) { clearInterval(blinkTimer); blinkTimer = null; } }
 
     /* ---------------- Avatar animation loop ---------------- */
+    const timeBuf = new Uint8Array(1024);
+    const freqBuf = new Uint8Array(512);
     function analyserRms(analyser) {
         if (!analyser) return 0;
-        const buf = new Uint8Array(analyser.fftSize);
+        const buf = timeBuf.subarray(0, analyser.fftSize);
         analyser.getByteTimeDomainData(buf);
         let sum = 0;
         for (let i = 0; i < buf.length; i++) {
@@ -373,54 +80,38 @@
         return Math.sqrt(sum / buf.length);
     }
 
+    // Mean energy in a Hz band, 0..1. Mid = vowel body,
+    // high = sibilants ("s"/"sh") that spread the mouth wide.
+    function bandEnergy(analyser, loHz, hiHz) {
+        if (!analyser) return 0;
+        const bins = freqBuf.subarray(0, analyser.frequencyBinCount);
+        analyser.getByteFrequencyData(bins);
+        const binHz = analyser.context.sampleRate / analyser.fftSize;
+        const lo = Math.max(1, Math.floor(loHz / binHz));
+        const hi = Math.min(bins.length - 1, Math.ceil(hiHz / binHz));
+        if (hi <= lo) return 0;
+        let sum = 0;
+        for (let i = lo; i <= hi; i++) sum += bins[i];
+        return sum / ((hi - lo + 1) * 255);
+    }
+
     function animationLoop() {
         rafId = requestAnimationFrame(animationLoop);
-        const outRms = analyserRms(playAnalyser);
+        let outRms = analyserRms(playAnalyser);
         micLevel = analyserRms(micAnalyser);
-        modelSpeaking = callActive && (outRms > 0.02 || (simliActive && Date.now() < simliSpeakUntil));
+        modelSpeaking = callActive && (outRms > 0.016 || (simliActive && Date.now() < simliSpeakUntil));
         if (simliActive) outRms = Math.max(outRms, modelSpeaking ? simliRms : 0);
 
-        const mouthOpen = document.getElementById("mouthOpen");
-        const mouthFlat = document.getElementById("mouthFlat");
-        const mouthGrin = document.getElementById("mouthGrin");
-        const pulse = document.getElementById("avatarPulse");
-        if (!mouthOpen) {
-            // Photo avatar: glow + subtle scale while speaking.
-            const photo = document.getElementById("liveHumanImg");
-            if (photo) {
-                setTalkFrame(outRms, modelSpeaking);
-                if (modelSpeaking) {
-                    const boost = Math.min(0.05, 0.015 + outRms * 0.12);
-                    photo.style.transform = "scale(" + (1 + boost).toFixed(3) + ")";
-                    photo.style.boxShadow = "0 0 " + Math.round(18 + outRms * 160) + "px rgba(0,163,255,0.75)";
-                    if (photo.parentElement) photo.parentElement.classList.add("speaking");
-                    if (callActive) setStatusThrottled("Speaking");
-                } else {
-                    photo.style.transform = "scale(1)";
-                    photo.style.boxShadow = (callActive && micLevel > 0.03) ? "0 0 14px rgba(0,163,255,0.45)" : "none";
-                    if (photo.parentElement) photo.parentElement.classList.remove("speaking");
-                    if (callActive) setStatusThrottled("Listening");
-                }
-            }
-        } else if (modelSpeaking) {
-            const h = Math.min(13, 2 + outRms * 60);
-            mouthOpen.setAttribute("ry", h.toFixed(1));
-            mouthOpen.style.display = "";
-            if (mouthFlat) mouthFlat.style.display = "none";
-            if (mouthGrin) mouthGrin.style.display = "none";
-            if (pulse) pulse.setAttribute("opacity", "0");
-            if (callActive) setStatusThrottled("Speaking");
-        } else {
-            mouthOpen.style.display = "none";
-            if (mouthFlat) mouthFlat.style.display = avatarState.expression === "flat" ? "" : "none";
-            if (mouthGrin) mouthGrin.style.display = avatarState.expression === "grin" ? "" : "none";
-            if (pulse) {
-                // Listening state: gentle pulsing ring while the user talks.
-                const listening = callActive && micLevel > 0.03;
-                pulse.setAttribute("opacity", listening ? (0.35 + 0.3 * Math.sin(Date.now() / 220)).toFixed(2) : "0");
-            }
-            if (callActive) setStatusThrottled(micLevel > 0.03 ? "Listening" : "Listening");
+        if (avatarRig && !simliActive) {
+            avatarRig.draw(performance.now(), {
+                speaking: modelSpeaking,
+                listening: callActive && !modelSpeaking,
+                rms: outRms,
+                mid: bandEnergy(playAnalyser, 250, 1400),
+                high: bandEnergy(playAnalyser, 2800, 8000)
+            });
         }
+        if (callActive) setStatusThrottled(modelSpeaking ? "Speaking" : "Listening");
 
         // Local barge-in: user talks loudly over the model -> cut playback.
         if (callActive && scheduledSources.length && micLevel > 0.09) {
@@ -449,7 +140,8 @@
         if (playContext) return;
         playContext = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 24000 });
         playAnalyser = playContext.createAnalyser();
-        playAnalyser.fftSize = 512;
+        playAnalyser.fftSize = 1024;
+        playAnalyser.smoothingTimeConstant = 0.12;  // fast: mouth must track syllables, not lag them
         playGain = playContext.createGain();
         playGain.gain.value = 1;
         playAnalyser.connect(playGain);
@@ -537,6 +229,7 @@
         const source = micContext.createMediaStreamSource(micStream);
         micAnalyser = micContext.createAnalyser();
         micAnalyser.fftSize = 512;
+        micAnalyser.smoothingTimeConstant = 0.3;
         source.connect(micAnalyser);
         const blob = new Blob([WORKLET_CODE], { type: "application/javascript" });
         await micContext.audioWorklet.addModule(URL.createObjectURL(blob));
@@ -600,7 +293,7 @@
        voice audio is rerouted: instead of playing locally it
        is resampled 24k -> 16k and sent to Simli, which plays
        it back through the avatar video in sync with the lips.
-       Any failure falls back to the photo avatar + local audio.
+       Any failure falls back to the local canvas avatar + local audio.
     ===================================================== */
     function simliEnabled() {
         const t = $("simliToggle");
@@ -624,6 +317,12 @@
 
     async function startSimli() {
         if (simliActive || simliStarting || !simliEnabled()) return;
+        if (!currentSimliKey()) {
+            // No key explicitly configured: never make the local
+            // avatar wait on a Simli token round-trip that cannot succeed.
+            setSimliStatus("Local canvas avatar — no Simli key set, zero startup wait. Add a free Simli key for real lip-sync video.");
+            return;
+        }
         const videoEl = $("simliVideo"), audioEl = $("simliAudio");
         if (!videoEl || !audioEl) return;
         simliStarting = true;
@@ -649,7 +348,7 @@
         } catch (err) {
             simliActive = false;
             showSimliVideo(false);
-            setSimliStatus("Simli couldn't start (" + err.message + ") — using the photo avatar for this call.");
+            setSimliStatus("Simli couldn't start (" + err.message + ") — using the local canvas avatar for this call.");
         } finally {
             simliStarting = false;
         }
@@ -707,6 +406,8 @@
     ===================================================== */
     async function startCall() {
         if (callActive) return;
+        renderAvatar();  // local rig is on screen at 0ms, before token/mic/Simli
+        if (!rafId) animationLoop();
         const voice = (els.liveVoiceSelect && els.liveVoiceSelect.value) || "Charon";
         try { localStorage.setItem(VOICE_STORAGE_KEY, voice); } catch (e) {}
         setStatus("Connecting…", "connecting");
@@ -807,82 +508,10 @@
     }
 
     /* =====================================================
-       CUSTOMIZER UI
+       CUSTOMIZER UI — owned by the avatar rig
     ===================================================== */
-    function buildSwatches(containerId, colors, key) {
-        const box = $(containerId);
-        if (!box) return;
-        box.innerHTML = "";
-        colors.forEach((color) => {
-            const b = document.createElement("button");
-            b.type = "button";
-            b.className = "avatarSwatch" + (avatarState[key] === color ? " selected" : "");
-            b.style.background = color;
-            b.title = color;
-            b.setAttribute("aria-label", color);
-            b.addEventListener("click", () => {
-                avatarState[key] = color;
-                saveAvatarState();
-                renderAvatar();
-                refreshCustomizerSelection();
-            });
-            box.appendChild(b);
-        });
-    }
-
-    function refreshCustomizerSelection() {
-        buildSwatches("skinSwatches", SKIN_TONES, "skin");
-        buildSwatches("hairColorSwatches", HAIR_COLORS, "hairColor");
-        buildSwatches("shirtSwatches", SHIRT_COLORS, "shirt");
-        buildSwatches("bgSwatches", BG_COLORS, "background");
-        if (els.avatarStyleSelect) els.avatarStyleSelect.value = avatarState.style;
-        if (els.hairStyleSelect) els.hairStyleSelect.value = avatarState.hairStyle;
-        if (els.glassesSelect) els.glassesSelect.value = avatarState.glasses;
-        if (els.facialHairSelect) els.facialHairSelect.value = avatarState.facialHair;
-        if (els.expressionSelect) els.expressionSelect.value = avatarState.expression;
-        if (els.useLogoToggle) els.useLogoToggle.checked = !!avatarState.useLogo;
-    }
-
     function bindCustomizer() {
-        refreshCustomizerSelection();
-        const onSelect = (el, key) => {
-            if (!el) return;
-            el.addEventListener("change", () => {
-                avatarState[key] = el.value;
-                saveAvatarState();
-                renderAvatar();
-            });
-        };
-        onSelect(els.avatarStyleSelect, "style");
-        onSelect(els.hairStyleSelect, "hairStyle");
-        onSelect(els.glassesSelect, "glasses");
-        onSelect(els.facialHairSelect, "facialHair");
-        onSelect(els.expressionSelect, "expression");
-        if (els.useLogoToggle) {
-            els.useLogoToggle.addEventListener("change", () => {
-                avatarState.useLogo = els.useLogoToggle.checked;
-                saveAvatarState();
-                renderAvatar();
-            });
-        }
-        const luxBtn = $("avatarLuxBtn");
-        if (luxBtn) {
-            luxBtn.addEventListener("click", () => {
-                avatarState = { ...LUX_PRESET };
-                saveAvatarState();
-                renderAvatar();
-                refreshCustomizerSelection();
-            });
-        }
-        const resetBtn = $("avatarResetBtn");
-        if (resetBtn) {
-            resetBtn.addEventListener("click", () => {
-                avatarState = { ...avatarDefaults };
-                saveAvatarState();
-                renderAvatar();
-                refreshCustomizerSelection();
-            });
-        }
+        if (avatarRig) avatarRig.bindControls();
     }
 
     /* =====================================================
@@ -940,8 +569,8 @@
     function init() {
         [
             "liveModal", "liveStatus", "liveStatusDot", "liveStartBtn", "liveEndBtn",
-            "liveVoiceSelect", "voicePreviewBtn", "voicePreviewStatus", "avatarStage", "avatarStyleSelect", "hairStyleSelect", "glassesSelect", "simliToggle", "simliKeyInput", "simliFaceInput", "simliStatus", "simliVideo", "simliAudio", "simliWrap",
-            "facialHairSelect", "expressionSelect", "useLogoToggle"
+            "liveVoiceSelect", "voicePreviewBtn", "voicePreviewStatus", "avatarStage",
+            "simliToggle", "simliKeyInput", "simliFaceInput", "simliStatus", "simliVideo", "simliAudio", "simliWrap"
         ].forEach((id) => { els[id] = $(id); });
 
         const openBtn = $("liveTalkBtn");
@@ -954,13 +583,11 @@
         openBtn.addEventListener("click", () => {
             els.liveModal.classList.remove("hidden");
             renderAvatar();
-            startBlink();
             if (!rafId) animationLoop();
         });
         const closePanel = () => {
             endCall();
             els.liveModal.classList.add("hidden");
-            stopBlink();
             if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
         };
         if (closeBtn) closeBtn.addEventListener("click", closePanel);
@@ -979,6 +606,9 @@
         if (els.liveStartBtn) els.liveStartBtn.addEventListener("click", startCall);
         if (els.liveEndBtn) els.liveEndBtn.addEventListener("click", endCall);
 
+        if (els.avatarStage && window.BriceAvatarRig) {
+            avatarRig = window.BriceAvatarRig.create(els.avatarStage);
+        }
         renderAvatar();
         bindCustomizer();
     }

@@ -1427,18 +1427,6 @@ textarea#prompt {
     min-height: 224px;
 }
 
-.avatarStage svg {
-    border-radius: 12px;
-    max-width: 100%;
-    height: auto;
-}
-
-.liveLogoImg {
-    width: 200px;
-    height: 200px;
-    object-fit: cover;
-    border-radius: 12px;
-}
 
 .liveStatusRow {
     display: flex;
@@ -1789,30 +1777,69 @@ textarea#prompt {
     text-decoration: underline;
 }
 
-/* Live Talk — real human photo avatar */
-.liveHumanWrap {
-    position: relative;
-    width: 200px;
-    height: 200px;
+/* Live Talk — layered canvas avatar rig */
+.avatarCanvas {
+    width: min(100%, 340px);
+    aspect-ratio: 1;
+    height: auto;
+    border-radius: 14px;
+    display: block;
+    touch-action: none;
+    cursor: grab;
+    user-select: none;
+    -webkit-user-select: none;
 }
-.liveHumanImg {
-    width: 200px;
-    height: 200px;
-    object-fit: cover;
-    border-radius: 12px;
-    transition: transform 90ms linear, box-shadow 120ms linear;
+.avatarCanvas:active { cursor: grabbing; }
+.avatarUploadRow {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 8px;
 }
-.liveHumanRing {
-    position: absolute;
-    inset: -6px;
-    border: 2px solid #00a3ff;
-    border-radius: 16px;
-    opacity: 0;
-    pointer-events: none;
-    transition: opacity 150ms linear;
+.avatarUploadBtn {
+    display: inline-flex;
+    align-items: center;
+    cursor: pointer;
 }
-.liveHumanWrap.speaking .liveHumanRing {
-    opacity: 0.55;
+.avatarSliderGrid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px 14px;
+}
+.avatarSliderGrid label {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    gap: 2px 8px;
+    font-size: 13px;
+    text-transform: none;
+    letter-spacing: 0;
+}
+.avatarSliderGrid input[type="range"] {
+    grid-column: 1 / -1;
+    width: 100%;
+    accent-color: var(--accent-cyan, #00d2ff);
+}
+.avatarSliderGrid span {
+    font-variant-numeric: tabular-nums;
+    color: var(--text-secondary, #aaa);
+}
+.avatarToggleGrid {
+    display: grid;
+    gap: 6px;
+    margin: 10px 0;
+}
+.avatarToggleGrid input[type="color"] {
+    width: 44px;
+    height: 28px;
+    padding: 0;
+    border: 1px solid var(--border-dark, #333);
+    border-radius: 8px;
+    background: none;
+    cursor: pointer;
+}
+@media (max-width: 460px) {
+    .avatarSliderGrid { grid-template-columns: 1fr; }
 }
 
 /* Live Talk — voice preview */
@@ -1835,19 +1862,6 @@ textarea#prompt {
     margin-left: 10px;
     font-size: 13px;
     color: var(--text-secondary, #aaa);
-}
-
-/* Live Talk — stacked talk frames (lip movement) */
-.liveHumanFrame {
-    position: absolute;
-    inset: 0;
-}
-.liveHumanImg:first-child {
-    position: relative;
-}
-.liveHumanOverlay {
-    opacity: 0;
-    transition: opacity 60ms linear;
 }
 
 /* Live Talk — Simli lip-sync video */

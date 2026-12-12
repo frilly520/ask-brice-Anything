@@ -1,10 +1,12 @@
-const CACHE_NAME = 'ask-brice-v10';
+const CACHE_NAME = 'ask-brice-v11';
 const ASSETS = [
   '/',
   '/index.html',
   '/style.css',
   '/script.js',
   '/live.js',
+  '/avatar-rig.js',
+  '/avatar-brice-data.js',
   '/video-launcher.js',
   '/video-url.json',
   '/manifest.json',
@@ -15,8 +17,6 @@ const ASSETS = [
   '/icons/icon-384.png',
   '/assets/brain-logo.png',
   '/assets/live-human.jpg',
-  '/assets/live-human-talk1.jpg',
-  '/assets/live-human-talk2.jpg',
   '/icons/icon-192.png',
   '/public/assets/aistudio/Screenshot_20261120_192458_Chrome_2e29c651.jpg'
 ];
