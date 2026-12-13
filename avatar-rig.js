@@ -214,6 +214,36 @@
             images[key] = img;
         }
         loadImage("brice", PRESET_SRC.brice);
+        // Photoreal mouth patches for the Brice preset (same face,
+        // mouth small/mid/wide/round). Blended by audio openness so
+        // his real mouth moves - no drawn lips on a real face.
+        var mouthPatches = {}, mouthPatchMasked = {};
+        if (global.BRICE_MOUTH_PATCHES) {
+            ["small", "mid", "wide", "round"].forEach(function (name) {
+                var img = new Image();
+                img.onload = function () { mouthPatchMasked[name] = maskPatch(img); };
+                img.src = global.BRICE_MOUTH_PATCHES[name];
+                mouthPatches[name] = img;
+            });
+        }
+        function maskPatch(img) {
+            var c = document.createElement("canvas");
+            c.width = img.naturalWidth; c.height = img.naturalHeight;
+            var g = c.getContext("2d");
+            g.drawImage(img, 0, 0);
+            g.globalCompositeOperation = "destination-in";
+            var cx = c.width / 2, cy = c.height * 0.44;
+            var grad = g.createRadialGradient(cx, cy, c.width * 0.18, cx, cy, c.width * 0.52);
+            grad.addColorStop(0, "rgba(0,0,0,1)");
+            grad.addColorStop(0.72, "rgba(0,0,0,1)");
+            grad.addColorStop(1, "rgba(0,0,0,0)");
+            g.save();
+            g.translate(cx, cy); g.scale(1, c.height / c.width); g.translate(-cx, -cy);
+            g.fillStyle = grad;
+            g.fillRect(0, -c.height, c.width, c.height * 3);
+            g.restore();
+            return c;
+        }
         loadImage("human", PRESET_SRC.human);
         loadImage("logo", PRESET_SRC.logo);
         if (customImageData) loadImage("custom", customImageData);
@@ -321,12 +351,18 @@
             return c;
         }
 
-        function drawCover(g, img) {
+        function coverTransform(img) {
             var scale = Math.max(SIZE / img.naturalWidth, SIZE / img.naturalHeight) * state.portraitZoom;
             var w = img.naturalWidth * scale, h = img.naturalHeight * scale;
-            var x = (SIZE - w) / 2 + state.portraitX * SIZE;
-            var y = (SIZE - h) / 2 + state.portraitY * SIZE;
-            g.drawImage(img, x, y, w, h);
+            return {
+                x: (SIZE - w) / 2 + state.portraitX * SIZE,
+                y: (SIZE - h) / 2 + state.portraitY * SIZE,
+                w: w, h: h, scale: scale
+            };
+        }
+        function drawCover(g, img) {
+            var tr = coverTransform(img);
+            g.drawImage(img, tr.x, tr.y, tr.w, tr.h);
         }
 
         function refreshEyelidSample(baseImg) {
@@ -371,11 +407,14 @@
                 ctx.ellipse(cx, cy, w / 2, Math.max(1.2, h / 2), 0, Math.PI * 1.08, Math.PI * 1.92);
                 ctx.strokeStyle = "rgba(20,14,10,0.65)"; ctx.lineWidth = 2.4 * scale; ctx.stroke();
             } else if (blinkAmt > 0.02) {
-                // Photo/custom: painted eyelid in sampled skin colour + lash line.
+                // Photo/custom: soft eyelid in sampled skin colour + lash line.
                 ctx.save();
                 ctx.globalAlpha = blinkAmt;
-                ctx.beginPath(); ctx.ellipse(cx, cy, w / 2 + 3, 11 * scale, 0, 0, Math.PI * 2);
+                ctx.shadowColor = eyelidColors[cx < SIZE / 2 ? 0 : 1];
+                ctx.shadowBlur = 7 * scale;
+                ctx.beginPath(); ctx.ellipse(cx, cy - 1, w / 2 + 1, 9.5 * scale, 0, 0, Math.PI * 2);
                 ctx.fillStyle = eyelidColors[cx < SIZE / 2 ? 0 : 1]; ctx.fill();
+                ctx.shadowBlur = 0;
                 ctx.beginPath();
                 ctx.ellipse(cx, cy + 2 * scale, w / 2, 8 * scale, 0, Math.PI * 0.12, Math.PI * 0.88);
                 ctx.strokeStyle = "rgba(25,16,12,0.8)"; ctx.lineWidth = 2.6 * scale; ctx.stroke();
@@ -403,8 +442,91 @@
             ctx.restore();
         }
 
-        function drawMouth(now) {
+        // Brice preset: crossfade photoreal mouth patches of the same
+        // face. Openness picks small->mid->wide, roundness fades in
+        // the pursed-O patch. Outside the mouth the patches are the
+        // identical portrait, so nothing else ghosts or shifts.
+        function drawBriceMouth(baseImg) {
+            var o = mouth.open;
+            if (o < 0.02 || !baseImg) return;
+            var rect = global.BRICE_MOUTH_PATCHES.rect;
+            var tr = coverTransform(baseImg);
+            var cal = PRESET_CALIBRATION.brice;
+            var k = state.mouth.scale / cal.mouth.scale;
+            var mcx = state.mouth.x * SIZE, mcy = state.mouth.y * SIZE;
+            var pw = rect.w * tr.w * k, ph = rect.h * tr.h * k;
+            var px = tr.x + rect.x * tr.w + (state.mouth.x - cal.mouth.x) * SIZE;
+            var py = tr.y + rect.y * tr.h + (state.mouth.y - cal.mouth.y) * SIZE;
+            px = mcx + (px - mcx) * k; py = mcy + (py - mcy) * k;
+
+            var roundW = clamp(mouth.round, 0, 1) * clamp(o * 1.7, 0, 1);
+            var layers = [];
+            if (o <= 0.25) layers.push(["small", o / 0.25]);
+            else if (o <= 0.55) { var t1 = (o - 0.25) / 0.30; layers.push(["small", 1 - t1], ["mid", t1]); }
+            else { var t2 = clamp((o - 0.55) / 0.40, 0, 1); layers.push(["mid", 1 - t2], ["wide", t2]); }
+            ctx.save();
+            layers.forEach(function (layer) {
+                var c = mouthPatchMasked[layer[0]];
+                if (!c || layer[1] <= 0.01) return;
+                ctx.globalAlpha = clamp(layer[1] * (1 - roundW), 0, 1);
+                ctx.drawImage(c, px, py, pw, ph);
+            });
+            if (roundW > 0.01 && mouthPatchMasked.round) {
+                ctx.globalAlpha = roundW;
+                ctx.drawImage(mouthPatchMasked.round, px, py, pw, ph);
+            }
+            ctx.restore();
+        }
+
+        // Other photo presets: jaw-drop warp of the portrait's own
+        // pixels - lower face slides down, the lip band stretches,
+        // a soft dark interior opens. Still no drawn cartoon lips.
+        var warpCache = null, warpKey = "";
+        function drawWarpMouth(baseImg) {
+            var o = mouth.open;
+            if (o < 0.02 || !baseImg || !baseImg.naturalWidth) return;
+            var s = state.mouth.scale;
+            var cx = state.mouth.x * SIZE, cy = state.mouth.y * SIZE;
+            var openPx = o * 30 * s;
+            var key = [state.preset, state.portraitZoom, state.portraitX, state.portraitY,
+                       state.mouth.x, state.mouth.y, s, customImageData.length].join("|");
+            if (key !== warpKey) {
+                warpKey = key;
+                var c = document.createElement("canvas");
+                c.width = SIZE; c.height = SIZE;
+                var g = c.getContext("2d");
+                drawCover(g, baseImg);
+                warpCache = c;
+            }
+            var rx = 105 * s, ry = 120 * s;
+            ctx.save();
+            // Stretched lip band filling the opening.
+            ctx.beginPath(); ctx.ellipse(cx, cy + openPx / 2, rx * 0.82, ry * 0.55 + openPx, 0, 0, Math.PI * 2); ctx.clip();
+            ctx.drawImage(warpCache, cx - rx, cy - 7 * s, rx * 2, 14 * s,
+                          cx - rx, cy - 7 * s, rx * 2, 14 * s + openPx);
+            // Soft dark mouth interior.
+            var ig = ctx.createRadialGradient(cx, cy + openPx * 0.55, 2, cx, cy + openPx * 0.5, rx * 0.62);
+            ig.addColorStop(0, "rgba(38,10,8," + (0.82 * o) + ")");
+            ig.addColorStop(0.7, "rgba(58,18,14," + (0.55 * o) + ")");
+            ig.addColorStop(1, "rgba(58,18,14,0)");
+            ctx.fillStyle = ig;
+            ctx.beginPath(); ctx.ellipse(cx, cy + openPx * 0.5, rx * 0.62, 6 * s + openPx * 0.62, 0, 0, Math.PI * 2); ctx.fill();
+            ctx.restore();
+            // Lower face (jaw/chin) slides down over the band's bottom.
+            ctx.save();
+            ctx.beginPath(); ctx.ellipse(cx, cy + ry * 0.62 + openPx, rx, ry * 0.78, 0, 0, Math.PI * 2); ctx.clip();
+            ctx.globalAlpha = clamp(o * 2.2, 0, 1);
+            ctx.drawImage(warpCache, cx - rx, cy + 4 * s, rx * 2, ry * 1.5,
+                          cx - rx, cy + 4 * s + openPx, rx * 2, ry * 1.5);
+            ctx.restore();
+        }
+
+        function drawMouth(now, baseImg) {
             if (!state.mouthOverlay) return;
+            // Real faces get real mouths. The drawn viseme mouth is
+            // only for the illustrated character and the logo.
+            if (state.preset === "brice" && global.BRICE_MOUTH_PATCHES) { drawBriceMouth(baseImg); return; }
+            if ((state.preset === "human" || state.preset === "custom") && baseImg) { drawWarpMouth(baseImg); return; }
             var cx = state.mouth.x * SIZE, cy = state.mouth.y * SIZE, s = state.mouth.scale;
             var open = mouth.open, round = mouth.round;
             var w = 96 * s * mouth.width * (1 - round * 0.34);
@@ -567,7 +689,7 @@
             drawEye(eyeCx - sp, eyeCy, state.eyes.scale, blinkAmt, drawnEyes);
             drawEye(eyeCx + sp, eyeCy, state.eyes.scale, blinkAmt, drawnEyes);
             drawGlasses();
-            drawMouth(now);
+            drawMouth(now, baseImg);
             ctx.restore();
 
             // Speaking/listening ring.
