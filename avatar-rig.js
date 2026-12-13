@@ -229,6 +229,17 @@
                 mouthPatches[name] = img;
             });
         }
+        var lifePatches = {}, lifePatchMasked = {};
+        if (global.BRICE_LIFE_PATCHES) {
+            Object.keys(global.BRICE_LIFE_PATCHES).forEach(function (name) {
+                var img = new Image();
+                img.onload = function () { lifePatchMasked[name] = maskPatch(img); };
+                img.src = global.BRICE_LIFE_PATCHES[name].data;
+                lifePatches[name] = img;
+            });
+        }
+        var nextBrowAt = performance.now() + 4000 + Math.random() * 5000;
+        var browStart = 0;
         function maskPatch(img) {
             var c = document.createElement("canvas");
             c.width = img.naturalWidth; c.height = img.naturalHeight;
@@ -442,6 +453,18 @@
                 ctx.fill(); ctx.stroke();
             });
             ctx.beginPath(); ctx.moveTo(cx - sp + 42, cy - 6); ctx.lineTo(cx + sp - 42, cy - 6); ctx.stroke();
+            ctx.restore();
+        }
+
+        function drawLifePatch(name, alpha, baseImg) {
+            if (alpha <= 0.01 || !baseImg || !lifePatchMasked[name]) return;
+            var rect = global.BRICE_LIFE_PATCHES[name].rect;
+            var tr = coverTransform(baseImg);
+            ctx.save();
+            ctx.globalAlpha = clamp(alpha, 0, 1);
+            ctx.drawImage(lifePatchMasked[name],
+                tr.x + rect.x * tr.w, tr.y + rect.y * tr.h,
+                rect.w * tr.w, rect.h * tr.h);
             ctx.restore();
         }
 
@@ -686,13 +709,31 @@
                 ctx.drawImage(illustratedBase(), 0, 0);
             }
 
+            var isBrice = state.preset === "brice" && global.BRICE_LIFE_PATCHES;
+            if (isBrice && baseImg && baseImg.naturalWidth) {
+                // Slow idle head sway: crossfade real tilt frames.
+                var sway = Math.sin(t * 0.38);
+                drawLifePatch("tiltLeft", clamp(-sway, 0, 1) * 0.5, baseImg);
+                drawLifePatch("tiltRight", clamp(sway, 0, 1) * 0.5, baseImg);
+                // Occasional brow raise (emphasis / listening).
+                if (now >= nextBrowAt && !browStart) browStart = now;
+                if (browStart) {
+                    var bt2 = (now - browStart) / 950;
+                    if (bt2 >= 1) { browStart = 0; nextBrowAt = now + 5000 + Math.random() * 7000; }
+                    else drawLifePatch("brow", Math.sin(bt2 * Math.PI) * 0.65, baseImg);
+                }
+            }
+
             var eyeCx = state.eyes.x * SIZE, eyeCy = state.eyes.y * SIZE;
             var sp = state.eyes.spacing * SIZE / 2;
             var drawnEyes = state.preset === "illustrated" || state.drawEyes;
-            drawEye(eyeCx - sp, eyeCy, state.eyes.scale, blinkAmt, drawnEyes);
-            drawEye(eyeCx + sp, eyeCy, state.eyes.scale, blinkAmt, drawnEyes);
+            if (!(isBrice && lifePatchMasked.blink)) {
+                drawEye(eyeCx - sp, eyeCy, state.eyes.scale, blinkAmt, drawnEyes);
+                drawEye(eyeCx + sp, eyeCy, state.eyes.scale, blinkAmt, drawnEyes);
+            }
             drawGlasses();
             drawMouth(now, baseImg);
+            if (isBrice) drawLifePatch("blink", blinkAmt, baseImg);
             ctx.restore();
 
             // Speaking/listening ring.
