@@ -141,7 +141,7 @@
         playContext = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 24000 });
         playAnalyser = playContext.createAnalyser();
         playAnalyser.fftSize = 1024;
-        playAnalyser.smoothingTimeConstant = 0.12;  // fast: mouth must track syllables, not lag them
+        playAnalyser.smoothingTimeConstant = 0.05;  // fast: mouth must track syllables, not lag them
         playGain = playContext.createGain();
         playGain.gain.value = 1;
         playAnalyser.connect(playGain);

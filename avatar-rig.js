@@ -103,17 +103,20 @@
         }
         var level = clamp((rms - 0.016) / 0.16, 0, 1);      // 0..1 loudness
         var sibilant = clamp(high / (mid + high + 0.0001), 0, 1);
-        // Rounded vowel ("oo"/"oh"): strong mids, weak highs.
-        if (mid > 0.10 && sibilant < 0.30 && level > 0.25) {
-            return { name: "round_o", open: 0.38 + level * 0.42, width: 0.62, round: 1 };
+        // Rounded vowel ("oo"/"oh") only when the spectrum is
+        // overwhelmingly low/mid with almost no highs. Ordinary
+        // vowels also have strong mids - calling them all "O"
+        // is exactly the bad-dub look. When in doubt, just open.
+        if (mid > 0.16 && sibilant < 0.16 && level > 0.30 && level < 0.78) {
+            return { name: "round_o", open: 0.30 + level * 0.25, width: 0.62, round: 0.75 };
         }
         // Sibilant / wide vowel ("ee"/"ss"): highs dominate, mouth spreads.
         if (sibilant > 0.58) {
-            return { name: "wide_open", open: 0.22 + level * 0.38, width: 1.28, round: 0 };
+            return { name: "wide_open", open: 0.16 + level * 0.30, width: 1.28, round: 0 };
         }
-        if (level < 0.30) return { name: "small_open", open: 0.20 + level * 0.55, width: 0.92, round: 0.15 };
-        if (level < 0.68) return { name: "mid_open", open: 0.42 + level * 0.45, width: 1.02, round: 0.25 };
-        return { name: "wide_open", open: 0.72 + level * 0.28, width: 1.14, round: 0.1 };
+        if (level < 0.30) return { name: "small_open", open: 0.14 + level * 0.40, width: 0.92, round: 0.05 };
+        if (level < 0.68) return { name: "mid_open", open: 0.32 + level * 0.35, width: 1.02, round: 0.08 };
+        return { name: "wide_open", open: 0.58 + level * 0.30, width: 1.14, round: 0.03 };
     }
 
     function migrate(old) {
@@ -630,10 +633,10 @@
 
             // Mouth interpolation: fast attack, smooth release.
             var target = classifyViseme(audio);
-            var attack = 1 - Math.exp(-dt / 0.018);
-            var release = 1 - Math.exp(-dt / 0.095);
+            var attack = 1 - Math.exp(-dt / 0.012);
+            var release = 1 - Math.exp(-dt / 0.070);
             mouth.open = lerp(mouth.open, target.open, target.open > mouth.open ? attack : release);
-            var shapeT = 1 - Math.exp(-dt / 0.045);
+            var shapeT = 1 - Math.exp(-dt / 0.030);
             mouth.width = lerp(mouth.width, target.width, shapeT);
             mouth.round = lerp(mouth.round, target.round, shapeT);
             mouth.alpha = lerp(mouth.alpha, target.name === "rest" ? 0.94 : 1, shapeT);
