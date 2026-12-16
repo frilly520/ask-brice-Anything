@@ -8,8 +8,8 @@ export default async function handler(req, res) {
   }
 
   try {
-    const { messages, model = "gemini-3.8-flash", systemInstruction, customApiKey } = req.body;
-    const targetModel = (!model || model === "gemini-2.5-flash" || model === "gpt-4o") ? "gemini-3.8-flash" : model;
+    const { messages, model = "gemini-2.5-flash", systemInstruction, customApiKey } = req.body;
+    const targetModel = (!model || model === "gemini-2.5-flash" || model === "gpt-4o") ? "gemini-2.5-flash" : model;
 
     // Key order: the user's own key from Settings first (their choice),
     // then the server key from Vercel secrets. If one key is rejected as
@@ -29,7 +29,7 @@ export default async function handler(req, res) {
       });
     }
 
-    const contents = messages.map(msg => ({
+    const contents = messages.slice(-24).map(msg => ({
       role: msg.role === "assistant" ? "model" : "user",
       parts: Array.isArray(msg.content)
         ? msg.content.map(part => {
@@ -58,7 +58,7 @@ export default async function handler(req, res) {
       };
     }
 
-    const modelsToTry = [targetModel, "gemini-3.5-flash-lite", "gemini-2.5-flash"]
+    const modelsToTry = [targetModel, "gemini-2.5-flash-lite"]
       .filter((m, i, arr) => arr.indexOf(m) === i);
 
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -80,7 +80,7 @@ export default async function handler(req, res) {
       for (let tryNum = 0; tryNum < 2; tryNum++) {
         const apiKey = keys[Math.min(keyIndex, keys.length - 1)];
         const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), 12000);
+        const timer = setTimeout(() => controller.abort(), 25000);
         try {
           const response = await fetch(
             `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${apiKey}`,
