@@ -8,8 +8,8 @@ export default async function handler(req, res) {
   }
 
   try {
-    const { messages, model = "gemini-2.5-flash", systemInstruction, customApiKey } = req.body;
-    const targetModel = (!model || model === "gemini-2.5-flash" || model === "gpt-4o") ? "gemini-2.5-flash" : model;
+    const { messages, model = "gemini-3.5-flash-lite", systemInstruction, customApiKey } = req.body;
+    const targetModel = (!model || model === "gemini-2.5-flash" || model === "gpt-4o") ? "gemini-3.5-flash-lite" : model;
 
     // Key order: the user's own key from Settings first (their choice),
     // then the server key from Vercel secrets. If one key is rejected as
@@ -58,7 +58,7 @@ export default async function handler(req, res) {
       };
     }
 
-    const modelsToTry = [targetModel, "gemini-2.5-flash-lite"]
+    const modelsToTry = [targetModel, "gemini-3.5-flash-lite"]
       .filter((m, i, arr) => arr.indexOf(m) === i);
 
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
