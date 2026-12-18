@@ -77,7 +77,7 @@ export default async function handler(req, res) {
       // Up to 2 tries per model: a transient high-demand error (429/503)
       // gets one retry after a short pause; a bad key swaps to the next
       // key and retries; a timeout moves straight to the next model.
-      for (let tryNum = 0; tryNum < 2; tryNum++) {
+      for (let tryNum = 0; tryNum < 4; tryNum++) {
         const apiKey = keys[Math.min(keyIndex, keys.length - 1)];
         const controller = new AbortController();
         const timer = setTimeout(() => controller.abort(), 25000);
@@ -114,9 +114,13 @@ export default async function handler(req, res) {
             keyIndex++;
             continue; // retry same model with the other key
           }
-          if ((response.status === 429 || response.status === 503) && tryNum === 0) {
-            await sleep(2000);
-            continue; // one retry on transient overload
+          if (response.status === 429 || response.status === 503) {
+            // High-demand/quota is per key+model: rotate to the other key
+            // (saved Settings key <-> server key) instead of hammering the
+            // same one, then back off and retry. A stale saved key getting
+            // 503s must never block the working server key.
+            if (keyIndex < keys.length - 1) keyIndex++;
+            if (tryNum < 3) { await sleep(1200 * (tryNum + 1)); continue; }
           }
           break; // move to next model
         } catch (fetchErr) {
