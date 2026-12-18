@@ -722,7 +722,7 @@ function appendMessageDOM(msg) {
     }
 
     if (text) {
-        contentHtml += `<div style="white-space: pre-wrap;">${escapeHtml(text)}</div>`;
+        contentHtml += `<div class="messageText" style="white-space: pre-wrap;">${escapeHtml(text)}</div>`;
     }
 
     row.innerHTML = `
@@ -759,6 +759,7 @@ function appendMessageDOM(msg) {
 
     chatWindow.appendChild(row);
     scrollToBottom();
+    return row;
 }
 
 function renderQuickPromptsList() {
@@ -865,27 +866,62 @@ async function handleSendMessage() {
             body: JSON.stringify({
                 messages: apiMessages,
                 systemInstruction: buildEffectiveSystemInstruction(),
-                customApiKey: userSettings.customApiKey
+                customApiKey: userSettings.customApiKey,
+                stream: true
             })
         });
 
-        const data = await response.json();
-        if (!response.ok) {
-            throw new Error(data.error?.message || "API request failed");
+        let reply = "";
+        const isStream = response.ok && (response.headers.get("content-type") || "").includes("text/event-stream") && response.body;
+        if (isStream) {
+            // Token-by-token: placeholder bubble fills as chunks land.
+            if (typingIndicator) typingIndicator.classList.add("hidden");
+            const botMsg = { sender: "assistant", text: "…", timestamp: Date.now() };
+            const row = appendMessageDOM(botMsg);
+            const textEl = row?.querySelector(".messageText");
+            const reader = response.body.getReader();
+            const decoder = new TextDecoder();
+            let buf = "";
+            const handleLine = (line) => {
+                if (!line.startsWith("data:")) return;
+                const raw = line.slice(5).trim();
+                if (!raw || raw === "[DONE]") return;
+                try {
+                    const chunk = JSON.parse(raw);
+                    if (chunk.text) {
+                        reply += chunk.text;
+                        if (textEl) textEl.textContent = reply;
+                        scrollToBottom();
+                    }
+                } catch { /* ignore partial */ }
+            };
+            for (;;) {
+                const { done, value } = await reader.read();
+                if (done) break;
+                buf += decoder.decode(value, { stream: true });
+                let nl;
+                while ((nl = buf.indexOf("\n")) >= 0) {
+                    handleLine(buf.slice(0, nl).trim());
+                    buf = buf.slice(nl + 1);
+                }
+            }
+            if (buf.trim()) handleLine(buf.trim());
+            botMsg.text = reply || "Brice remained silent.";
+            currentChat.messages.push(botMsg);
+            saveChats();
+            renderChatWindow();
+        } else {
+            const data = await response.json();
+            if (!response.ok) {
+                throw new Error(data.error?.message || "API request failed");
+            }
+            reply = data.choices?.message?.content || data.choices?.[0]?.message?.content || "Brice remained silent.";
+            if (typingIndicator) typingIndicator.classList.add("hidden");
+            const botMsg = { sender: "assistant", text: reply, timestamp: Date.now() };
+            currentChat.messages.push(botMsg);
+            saveChats();
+            appendMessageDOM(botMsg);
         }
-
-        const reply = data.choices?.message?.content || data.choices?.[0]?.message?.content || "Brice remained silent.";
-
-        if (typingIndicator) typingIndicator.classList.add("hidden");
-
-        const botMsg = {
-            sender: "assistant",
-            text: reply,
-            timestamp: Date.now()
-        };
-        currentChat.messages.push(botMsg);
-        saveChats();
-        appendMessageDOM(botMsg);
 
     } catch (err) {
         if (typingIndicator) typingIndicator.classList.add("hidden");

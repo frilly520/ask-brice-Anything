@@ -12,7 +12,7 @@ export default async function handler(req, res) {
   if (!guard(req, res, { route: "chat", limit: 40, windowMs: 60000 })) return;
 
   try {
-    const { messages, model = "gemini-3.5-flash-lite", systemInstruction, customApiKey } = req.body || {};
+    const { messages, model = "gemini-3.5-flash-lite", systemInstruction, customApiKey, stream } = req.body || {};
     if (!Array.isArray(messages) || !messages.length || messages.length > 60) {
       return res.status(400).json({ error: { message: "messages must be a non-empty array (max 60)." } });
     }
@@ -98,7 +98,7 @@ export default async function handler(req, res) {
         const timer = setTimeout(() => controller.abort(), 25000);
         try {
           const response = await fetch(
-            `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent`,
+            `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:${stream ? "streamGenerateContent?alt=sse" : "generateContent"}`,
             {
               method: "POST",
               headers: {
@@ -109,6 +109,43 @@ export default async function handler(req, res) {
               signal: controller.signal
             }
           );
+          if (response.ok && stream && response.body) {
+            // Pipe Gemini SSE through as simple {"text": chunk} events.
+            res.writeHead(200, {
+              "Content-Type": "text/event-stream",
+              "Cache-Control": "no-cache, no-transform",
+              "Connection": "keep-alive",
+              "X-Accel-Buffering": "no"
+            });
+            const reader = response.body.getReader();
+            const decoder = new TextDecoder();
+            let buf = "";
+            const emit = (line) => {
+              if (!line.startsWith("data:")) return;
+              const raw = line.slice(5).trim();
+              if (!raw || raw === "[DONE]") return;
+              try {
+                const chunk = JSON.parse(raw);
+                const text = (chunk.candidates?.[0]?.content?.parts || [])
+                  .map((part) => part.text || "").join("");
+                if (text) res.write(`data: ${JSON.stringify({ text })}\n\n`);
+              } catch { /* partial JSON handled by line buffering */ }
+            };
+            for (;;) {
+              const { done, value } = await reader.read();
+              if (done) break;
+              buf += decoder.decode(value, { stream: true });
+              let nl;
+              while ((nl = buf.indexOf("\n")) >= 0) {
+                emit(buf.slice(0, nl).trim());
+                buf = buf.slice(nl + 1);
+              }
+            }
+            if (buf.trim()) emit(buf.trim());
+            res.write("data: [DONE]\n\n");
+            return res.end();
+          }
+
           const data = await response.json();
 
           if (response.ok) {
