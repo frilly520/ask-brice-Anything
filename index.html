@@ -121,6 +121,7 @@
             </div>
 
             <div class="headerRight">
+                <button id="shareChatBtn" class="shareChatButton" title="Share this chat as a link" type="button">🔗 Share</button>
                 <button id="liveTalkBtn" class="liveTalkButton" title="Live Talk - realtime voice conversation" type="button">🎙️ Live Talk</button>
                 <button id="headerAuthBadge" class="headerAuthBadge" title="Account &amp; Sign-In" type="button">
                     <img id="headerUserAvatar" src="" alt="" class="headerUserAvatar hidden">
@@ -515,6 +516,19 @@
                     </div>
                 </div>
             </details>
+
+            <div class="settingGroup">
+                <label>🔊 READ ALOUD</label>
+                <label class="simliToggleRow"><input type="checkbox" id="autoReadAloudToggle"> Automatically read new replies aloud</label>
+                <label for="readAloudRateSelect">Reading speed</label>
+                <select id="readAloudRateSelect" class="selectInput">
+                    <option value="0.85">Slower</option>
+                    <option value="1">Normal</option>
+                    <option value="1.15">Faster</option>
+                    <option value="1.3">Fastest</option>
+                </select>
+                <p class="settingSubtext">Uses your device's built-in voice (free, works offline). Tap 🔊 Listen on any reply to hear it; tap again to stop. Note: some phones block auto-read until you've tapped Listen once.</p>
+            </div>
 
             <div class="settingGroup">
                 <label for="memoryProfileInput">🧠 WHAT BRICE REMEMBERS ABOUT YOU</label>

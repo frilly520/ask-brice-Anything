@@ -1908,3 +1908,32 @@ textarea#prompt {
 .copyCodeBtn { background: none; border: 1px solid rgba(128,128,128,.5); color: inherit; border-radius: 6px; padding: 2px 8px; cursor: pointer; }
 .codeBlock pre { margin: 0; padding: 10px 12px; overflow-x: auto; }
 .codeBlock pre code { background: none; padding: 0; font-size: 13px; line-height: 1.45; }
+
+/* Read aloud + share */
+.copyBtn, .regenBtn, .listenBtn {
+    background: none; border: none; color: var(--text-secondary);
+    cursor: pointer; font-size: 11px; font-weight: 600; padding: 2px 4px;
+}
+.copyBtn:hover, .regenBtn:hover, .listenBtn:hover { color: var(--text-primary); }
+.listenBtn.speaking { color: var(--primary-crimson, #e11); }
+.shareChatButton {
+    background: transparent; color: var(--text-primary);
+    border: 1px solid var(--border-color, rgba(255,255,255,0.25));
+    border-radius: 999px; padding: 8px 12px; font-size: 13px; font-weight: 700;
+    cursor: pointer; white-space: nowrap;
+}
+.shareChatButton:active { transform: scale(0.96); }
+.sharedBanner {
+    display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+    max-width: 840px; width: calc(100% - 24px); margin: 10px auto 0;
+    padding: 10px 12px; border-radius: 12px;
+    background: rgba(0, 163, 255, 0.12); border: 1px solid rgba(0, 163, 255, 0.45);
+    font-size: 13px;
+}
+.sharedBannerText { flex: 1 1 200px; font-weight: 600; }
+.sharedBannerBtn {
+    background: var(--primary-crimson, #c8102e); color: #fff; border: none;
+    border-radius: 999px; padding: 7px 12px; font-size: 12px; font-weight: 700; cursor: pointer;
+}
+.sharedBannerBtn.secondary { background: transparent; color: var(--text-primary); border: 1px solid var(--border-color, rgba(255,255,255,0.3)); }
+@media (max-width: 560px) { .shareChatButton { padding: 8px 9px; font-size: 12px; } }

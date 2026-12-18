@@ -30,7 +30,9 @@ let userSettings = {
     responseLength: "BALANCED",
     responseFormat: "AUTO",
     customApiKey: "",
-    googleClientId: ""
+    googleClientId: "",
+    autoReadAloud: false,
+    readAloudRate: 1
 };
 
 let isListening = false;
@@ -210,6 +212,10 @@ document.addEventListener("DOMContentLoaded", () => {
     setRandomPlaceholder();
     initGoogleIdentityIfConfigured();
     initFirebaseSync();
+    const shareBtn = document.getElementById("shareChatBtn");
+    if (shareBtn) shareBtn.addEventListener("click", shareCurrentChat);
+    checkSharedLink();
+    window.addEventListener("hashchange", checkSharedLink);
 });
 
 /* ================= PERSISTENCE: USER & SETTINGS ================= */
@@ -300,7 +306,9 @@ function loadSettingsFromStorage() {
                 responseLength: parsed.responseLength || "BALANCED",
                 responseFormat: parsed.responseFormat || "AUTO",
                 customApiKey: parsed.customApiKey || "",
-                googleClientId: parsed.googleClientId || ""
+                googleClientId: parsed.googleClientId || "",
+                autoReadAloud: !!parsed.autoReadAloud,
+                readAloudRate: parseFloat(parsed.readAloudRate) || 1
             };
         }
     } catch (e) {
@@ -319,6 +327,10 @@ function populateSettingsForm() {
     if (googleClientIdInput) googleClientIdInput.value = userSettings.googleClientId;
     const memInput = document.getElementById("memoryProfileInput");
     if (memInput) memInput.value = loadMemoryProfile().text || "";
+    const autoReadToggle = document.getElementById("autoReadAloudToggle");
+    if (autoReadToggle) autoReadToggle.checked = !!userSettings.autoReadAloud;
+    const rateSelect = document.getElementById("readAloudRateSelect");
+    if (rateSelect) rateSelect.value = String(userSettings.readAloudRate || 1);
 }
 
 function saveSettingsToStorage() {
@@ -603,6 +615,7 @@ function saveChats() {
 }
 
 function createNewChatThread() {
+    exitSharedView(false);
     const newChat = {
         id: "chat_" + Date.now(),
         title: "New Conversation",
@@ -618,6 +631,7 @@ function createNewChatThread() {
 }
 
 function loadChatThread(id) {
+    exitSharedView(false);
     currentChat = chats.find(c => c.id === id) || chats[0];
     updateContextBannerUI();
     renderChatWindow();
@@ -664,7 +678,9 @@ function clearAllLocalData() {
             responseLength: "BALANCED",
             responseFormat: "AUTO",
             customApiKey: "",
-            googleClientId: ""
+            googleClientId: "",
+            autoReadAloud: false,
+            readAloudRate: 1
         };
         populateSettingsForm();
         updateAuthUI();
@@ -745,7 +761,8 @@ function renderChatWindow() {
     scrollToBottom();
 }
 
-function appendMessageDOM(msg) {
+function appendMessageDOM(msg, opts) {
+    const readOnly = !!(opts && opts.readOnly);
     const { sender, text, imageBase64, fileName, timestamp = Date.now(), isError = false } = msg;
     const welcome = document.getElementById("welcomeScreen");
     if (welcome) welcome.remove();
@@ -782,7 +799,7 @@ function appendMessageDOM(msg) {
             ${contentHtml}
             <div class="messageFooter">
                 <span>${timeFormatted}</span>
-                ${sender === "assistant" && !isError ? `<button class="copyBtn" type="button">Copy</button><button class="regenBtn" type="button">↻ Regenerate</button>` : ""}
+                ${sender === "assistant" && !isError ? `<button class="copyBtn" type="button">Copy</button><button class="listenBtn" type="button">🔊 Listen</button>${readOnly ? "" : `<button class="regenBtn" type="button">↻ Regenerate</button>`}` : ""}
             </div>
         </div>
     `;
@@ -813,6 +830,8 @@ function appendMessageDOM(msg) {
             });
         }
     }
+    const listenBtn = row.querySelector(".listenBtn");
+    if (listenBtn) listenBtn.addEventListener("click", () => speakMessage(text, listenBtn));
     const regenBtn = row.querySelector(".regenBtn");
     if (regenBtn) regenBtn.addEventListener("click", () => {
         if (!currentChat) return;
@@ -991,6 +1010,7 @@ async function handleSendMessage(isRegenerate = false) {
             saveChats();
             renderChatWindow();
             maybeUpdateMemoryProfile();
+            if (userSettings.autoReadAloud) speakMessage(reply, null);
         } else {
             const data = await response.json();
             if (!response.ok) {
@@ -1003,6 +1023,7 @@ async function handleSendMessage(isRegenerate = false) {
             saveChats();
             appendMessageDOM(botMsg);
             maybeUpdateMemoryProfile();
+            if (userSettings.autoReadAloud) speakMessage(reply, null);
         }
 
     } catch (err) {
@@ -1417,6 +1438,9 @@ function setupEventListeners() {
             userSettings.responseFormat = responseFormatSelect?.value || "AUTO";
             userSettings.customApiKey = (apiKeyInput?.value || "").trim();
             userSettings.googleClientId = (googleClientIdInput?.value || "").trim();
+            userSettings.autoReadAloud = !!document.getElementById("autoReadAloudToggle")?.checked;
+            userSettings.readAloudRate = parseFloat(document.getElementById("readAloudRateSelect")?.value) || 1;
+            if (!userSettings.autoReadAloud) stopSpeaking();
             const memInput = document.getElementById("memoryProfileInput");
             if (memInput) {
                 const prof = loadMemoryProfile();
@@ -1498,6 +1522,299 @@ function setupEventListeners() {
             closeGoogleSignInDialog();
             renderChatWindow();
         });
+    }
+}
+
+
+/* ================= READ ALOUD (speechSynthesis, free/on-device) ================= */
+let speakingBtn = null;
+let speechSession = 0;
+
+function stripMarkdownForSpeech(text) {
+    return String(text || "")
+        .replace(/```[\s\S]*?```/g, " (code block skipped) ")
+        .replace(/`([^`]*)`/g, "$1")
+        .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
+        .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+        .replace(/^#{1,6}\s+/gm, "")
+        .replace(/^>\s?/gm, "")
+        .replace(/^\s*[-*+]\s+/gm, "")
+        .replace(/^\s*\d+[.)]\s+/gm, "")
+        .replace(/(\*\*|__)(.*?)\1/g, "$2")
+        .replace(/(\*|_)(.*?)\1/g, "$2")
+        .replace(/~~(.*?)~~/g, "$1")
+        .replace(/^\s*(-{3,}|\*{3,})\s*$/gm, "")
+        .replace(/https?:\/\/\S+/g, "link")
+        .replace(/\s+/g, " ")
+        .trim();
+}
+
+function chunkForSpeech(text, maxLen) {
+    const chunks = [];
+    let rest = text;
+    while (rest.length > maxLen) {
+        let cut = -1;
+        const windowText = rest.slice(0, maxLen);
+        const sentenceEnd = Math.max(windowText.lastIndexOf(". "), windowText.lastIndexOf("! "), windowText.lastIndexOf("? "));
+        if (sentenceEnd > maxLen * 0.4) cut = sentenceEnd + 1;
+        else {
+            const space = windowText.lastIndexOf(" ");
+            cut = space > 0 ? space : maxLen;
+        }
+        chunks.push(rest.slice(0, cut).trim());
+        rest = rest.slice(cut).trim();
+    }
+    if (rest) chunks.push(rest);
+    return chunks.filter(Boolean);
+}
+
+function pickSpeechVoice() {
+    try {
+        const voices = window.speechSynthesis.getVoices() || [];
+        const english = voices.filter(v => /^en([-_]|$)/i.test(v.lang || ""));
+        const pool = english.length ? english : voices;
+        const preferred = [/natural/i, /google us english/i, /microsoft.*(aria|guy|christopher|eric)/i, /samantha/i, /daniel/i, /en[-_]US/i];
+        for (const re of preferred) {
+            const hit = pool.find(v => re.test(v.name + " " + v.lang));
+            if (hit) return hit;
+        }
+        return pool[0] || null;
+    } catch { return null; }
+}
+
+function resetSpeakingBtn() {
+    if (speakingBtn) {
+        speakingBtn.textContent = "🔊 Listen";
+        speakingBtn.classList.remove("speaking");
+        speakingBtn = null;
+    }
+}
+
+function stopSpeaking() {
+    speechSession++;
+    try { window.speechSynthesis && window.speechSynthesis.cancel(); } catch { /* noop */ }
+    resetSpeakingBtn();
+}
+
+function speakMessage(text, btn) {
+    if (!("speechSynthesis" in window)) {
+        alert("Read aloud isn't supported in this browser.");
+        return;
+    }
+    if (btn && speakingBtn === btn) { stopSpeaking(); return; }
+    stopSpeaking();
+    const clean = stripMarkdownForSpeech(text);
+    if (!clean) return;
+    const session = speechSession;
+    const chunks = chunkForSpeech(clean, 180);
+    const voice = pickSpeechVoice();
+    const rate = Math.min(2, Math.max(0.5, parseFloat(userSettings.readAloudRate) || 1));
+    if (btn) {
+        speakingBtn = btn;
+        btn.textContent = "⏹ Stop";
+        btn.classList.add("speaking");
+    }
+    chunks.forEach((chunk, i) => {
+        const utter = new SpeechSynthesisUtterance(chunk);
+        if (voice) utter.voice = voice;
+        utter.lang = (voice && voice.lang) || "en-US";
+        utter.rate = rate;
+        if (i === chunks.length - 1) {
+            utter.onend = () => { if (session === speechSession) resetSpeakingBtn(); };
+            utter.onerror = () => { if (session === speechSession) resetSpeakingBtn(); };
+        }
+        window.speechSynthesis.speak(utter);
+    });
+    // Chrome sometimes starts paused after cancel(); nudge it.
+    try { window.speechSynthesis.resume(); } catch { /* noop */ }
+}
+
+if ("speechSynthesis" in window) {
+    // Voice list often loads async; warm it up.
+    window.speechSynthesis.getVoices();
+    window.speechSynthesis.onvoiceschanged = () => window.speechSynthesis.getVoices();
+}
+
+/* ================= SHARE LINKS (chat encoded in URL hash, no backend) ================= */
+const SHARE_MAX_ENCODED = 24000;
+let sharedView = null; // { title, messages, truncated }
+
+function bytesToBase64Url(bytes) {
+    let bin = "";
+    const step = 0x8000;
+    for (let i = 0; i < bytes.length; i += step) {
+        bin += String.fromCharCode.apply(null, bytes.subarray(i, i + step));
+    }
+    return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+function base64UrlToBytes(str) {
+    const b64 = str.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - str.length % 4) % 4);
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return bytes;
+}
+
+async function encodeSharePayload(payload) {
+    const json = JSON.stringify(payload);
+    const raw = new TextEncoder().encode(json);
+    if (typeof CompressionStream !== "undefined") {
+        try {
+            const stream = new Blob([raw]).stream().pipeThrough(new CompressionStream("deflate-raw"));
+            const buf = await new Response(stream).arrayBuffer();
+            return "c" + bytesToBase64Url(new Uint8Array(buf));
+        } catch { /* fall through to plain */ }
+    }
+    return "u" + bytesToBase64Url(raw);
+}
+
+async function decodeSharePayload(encoded) {
+    if (!encoded || encoded.length > SHARE_MAX_ENCODED * 2) throw new Error("Share link too large.");
+    const kind = encoded[0];
+    const bytes = base64UrlToBytes(encoded.slice(1));
+    let json;
+    if (kind === "c") {
+        if (typeof DecompressionStream === "undefined") throw new Error("This browser can't open compressed share links. Try Chrome or Safari 16.4+.");
+        const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
+        json = await new Response(stream).text();
+    } else if (kind === "u") {
+        json = new TextDecoder().decode(bytes);
+    } else {
+        throw new Error("Unrecognized share link.");
+    }
+    const payload = JSON.parse(json);
+    if (!payload || !Array.isArray(payload.m)) throw new Error("Invalid share link.");
+    const messages = payload.m.slice(0, 200).map(m => ({
+        sender: m && m.s === "u" ? "user" : "assistant",
+        text: String((m && m.t) || "").slice(0, 20000),
+        timestamp: Number(m && m.ts) || Date.now()
+    })).filter(m => m.text);
+    if (!messages.length) throw new Error("Shared chat is empty.");
+    return {
+        title: String(payload.title || "Shared chat").slice(0, 120),
+        messages,
+        truncated: !!payload.trunc
+    };
+}
+
+async function buildShareUrl(chat) {
+    let msgs = (chat.messages || []).filter(m => !m.isError && (m.text || "").trim());
+    if (!msgs.length) throw new Error("Nothing to share yet — send a message first.");
+    let truncated = false;
+    for (;;) {
+        const payload = {
+            v: 1,
+            title: chat.title || "Ask Brice chat",
+            trunc: truncated || undefined,
+            m: msgs.map(m => ({ s: m.sender === "user" ? "u" : "a", t: m.text, ts: m.timestamp }))
+        };
+        const encoded = await encodeSharePayload(payload);
+        if (encoded.length <= SHARE_MAX_ENCODED) {
+            return { url: location.origin + location.pathname + "#share=" + encoded, truncated };
+        }
+        if (msgs.length <= 1) {
+            throw new Error("This chat is too long to fit in a share link. Start a new chat with just the part you want to share.");
+        }
+        // Drop the oldest quarter and retry; newest context matters most.
+        msgs = msgs.slice(Math.max(1, Math.floor(msgs.length / 4)));
+        truncated = true;
+    }
+}
+
+async function shareCurrentChat() {
+    if (sharedView) { alert("You're viewing a shared chat. Import it first if you want to re-share it."); return; }
+    if (!currentChat) return;
+    const btn = document.getElementById("shareChatBtn");
+    const label = btn ? btn.textContent : "";
+    try {
+        const { url, truncated } = await buildShareUrl(currentChat);
+        const shareData = { title: "Ask Brice — " + (currentChat.title || "chat"), text: "Check out this Ask Brice chat:", url };
+        if (navigator.share) {
+            try { await navigator.share(shareData); return; }
+            catch (e) { if (e && e.name === "AbortError") return; /* fall through to clipboard */ }
+        }
+        await navigator.clipboard.writeText(url);
+        if (btn) {
+            btn.textContent = truncated ? "🔗 Copied (trimmed)!" : "🔗 Link copied!";
+            setTimeout(() => { btn.textContent = label; }, 2200);
+        }
+        if (truncated) alert("Chat was long, so the link includes the most recent part of the conversation.");
+    } catch (e) {
+        alert(e.message || "Couldn't create a share link.");
+    }
+}
+
+function setComposerEnabled(enabled) {
+    [promptInput, sendBtn, plusBtn, micBtn].forEach(el => { if (el) el.disabled = !enabled; });
+    if (promptInput) promptInput.placeholder = enabled ? "What's on your mind?" : "Shared chat — read only. Import it to continue the conversation.";
+}
+
+function exitSharedView(rerender) {
+    if (!sharedView) return;
+    sharedView = null;
+    const banner = document.getElementById("sharedBanner");
+    if (banner) banner.remove();
+    if (location.hash.startsWith("#share=")) {
+        history.replaceState(null, "", location.pathname + location.search);
+    }
+    setComposerEnabled(true);
+    stopSpeaking();
+    if (rerender !== false) renderChatWindow();
+}
+
+function showSharedView(shared) {
+    sharedView = shared;
+    stopSpeaking();
+    let banner = document.getElementById("sharedBanner");
+    if (banner) banner.remove();
+    banner = document.createElement("div");
+    banner.id = "sharedBanner";
+    banner.className = "sharedBanner";
+    const label = document.createElement("span");
+    label.className = "sharedBannerText";
+    label.textContent = "🔗 Shared chat (read-only)" + (shared.truncated ? " — most recent part only" : "") + ": " + shared.title;
+    const importBtn = document.createElement("button");
+    importBtn.type = "button";
+    importBtn.className = "sharedBannerBtn";
+    importBtn.textContent = "Import to my chats";
+    importBtn.addEventListener("click", () => {
+        const imported = {
+            id: "chat_" + Date.now(),
+            title: shared.title,
+            messages: shared.messages.map(m => ({ ...m })),
+            contextNote: "",
+            createdAt: Date.now()
+        };
+        chats.unshift(imported);
+        saveChats();
+        exitSharedView(false);
+        loadChatThread(imported.id);
+        toggleSidebar(false);
+    });
+    const dismissBtn = document.createElement("button");
+    dismissBtn.type = "button";
+    dismissBtn.className = "sharedBannerBtn secondary";
+    dismissBtn.textContent = "Dismiss";
+    dismissBtn.addEventListener("click", () => exitSharedView(true));
+    banner.append(label, importBtn, dismissBtn);
+    const main = document.querySelector(".appMain");
+    if (main) main.prepend(banner);
+    chatWindow.innerHTML = "";
+    shared.messages.forEach(msg => appendMessageDOM(msg, { readOnly: true }));
+    setComposerEnabled(false);
+    scrollToBottom();
+}
+
+async function checkSharedLink() {
+    const match = location.hash.match(/^#share=(.+)$/);
+    if (!match) return;
+    try {
+        const shared = await decodeSharePayload(decodeURIComponent(match[1]));
+        showSharedView(shared);
+    } catch (e) {
+        alert("Couldn't open that share link: " + (e.message || "invalid link"));
+        history.replaceState(null, "", location.pathname + location.search);
     }
 }
 
