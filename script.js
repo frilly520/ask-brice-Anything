@@ -1409,3 +1409,38 @@ function setupEventListeners() {
         });
     }
 }
+
+/* Lazy-load Live Talk (avatar data is ~500KB): only on first tap. */
+(function () {
+    let loading = null;
+    const loadScript = (src) => new Promise((resolve, reject) => {
+        const el = document.createElement("script");
+        el.src = src; el.onload = resolve; el.onerror = reject;
+        document.body.appendChild(el);
+    });
+    document.addEventListener("DOMContentLoaded", () => {
+        const btn = document.getElementById("liveTalkBtn");
+        if (!btn) return;
+        btn.addEventListener("click", async () => {
+            if (window.__liveTalkLoaded) return; // live.js handles clicks now
+            if (loading) return;
+            const label = btn.textContent;
+            btn.textContent = "Loading…";
+            loading = (async () => {
+                await loadScript("avatar-brice-data.js");
+                await loadScript("avatar-rig.js");
+                await loadScript("live.js");
+            })();
+            try {
+                await loading;
+                window.__liveTalkLoaded = true;
+                btn.textContent = label;
+                btn.click(); // live.js open handler
+            } catch (e) {
+                btn.textContent = label;
+                loading = null;
+                alert("Live Talk failed to load. Check your connection and try again.");
+            }
+        });
+    });
+})();
