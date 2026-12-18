@@ -121,6 +121,7 @@
             </div>
 
             <div class="headerRight">
+                <button id="liveTalkBtn" class="liveTalkButton" title="Live Talk - realtime voice conversation" type="button">🎙️ Live Talk</button>
                 <button id="headerAuthBadge" class="headerAuthBadge" title="Account &amp; Sign-In" type="button">
                     <img id="headerUserAvatar" src="" alt="" class="headerUserAvatar hidden">
                     <span id="headerAuthText">Sign In</span>
@@ -204,13 +205,6 @@
                         <span>Insert a preset starter prompt</span>
                     </div>
                 </button>
-                <button id="menuMakesItTalk" class="plusMenuItem" type="button" role="menuitem">
-                    <span class="plusMenuIcon">🎬</span>
-                    <div class="plusMenuText">
-                        <strong>Brice Makes It Talk</strong>
-                        <span>Make a photo talk or sing</span>
-                    </div>
-                </button>
             </div>
 
             <!-- Quick Prompts Sub-Popover -->
@@ -247,6 +241,183 @@
     </div>
 </div>
 
+<!-- ================= LIVE TALK MODAL ================= -->
+<div id="liveModal" class="modalOverlay hidden">
+    <div class="modalContent liveModalContent">
+        <div class="modalHeader">
+            <h3>🎙️ LIVE TALK</h3>
+            <button id="closeLiveModal" class="iconButton" type="button">✕</button>
+        </div>
+        <div class="modalBody">
+            <div id="simliWrap" class="simliWrap hidden">
+                <video id="simliVideo" class="simliVideo" autoplay playsinline muted></video>
+                <audio id="simliAudio" autoplay></audio>
+            </div>
+            <div id="avatarStage" class="avatarStage"></div>
+
+            <div class="liveStatusRow">
+                <span id="liveStatusDot" class="liveStatusDot"></span>
+                <span id="liveStatus" class="liveStatusText">Not connected</span>
+            </div>
+
+            <div class="settingGroup">
+                <label for="liveVoiceSelect">VOICE</label>
+                <select id="liveVoiceSelect" class="selectInput">
+                    <option value="Zephyr">Zephyr — Bright</option>
+                    <option value="Puck">Puck — Upbeat</option>
+                    <option value="Charon" selected>Charon — Informative / deep (default)</option>
+                    <option value="Kore">Kore — Firm</option>
+                    <option value="Fenrir">Fenrir — Excitable / authoritative</option>
+                    <option value="Leda">Leda — Youthful</option>
+                    <option value="Orus">Orus — Firm</option>
+                    <option value="Aoede">Aoede — Breezy</option>
+                    <option value="Callirrhoe">Callirrhoe — Easy-going</option>
+                    <option value="Autonoe">Autonoe — Bright</option>
+                    <option value="Enceladus">Enceladus — Breathy</option>
+                    <option value="Iapetus">Iapetus — Clear</option>
+                    <option value="Umbriel">Umbriel — Easy-going</option>
+                    <option value="Algieba">Algieba — Smooth</option>
+                    <option value="Despina">Despina — Smooth</option>
+                    <option value="Erinome">Erinome — Clear</option>
+                    <option value="Algenib">Algenib — Gravelly</option>
+                    <option value="Rasalgethi">Rasalgethi — Informative</option>
+                    <option value="Laomedeia">Laomedeia — Upbeat</option>
+                    <option value="Achernar">Achernar — Soft</option>
+                    <option value="Alnilam">Alnilam — Firm</option>
+                    <option value="Schedar">Schedar — Even</option>
+                    <option value="Gacrux">Gacrux — Mature</option>
+                    <option value="Pulcherrima">Pulcherrima — Forward</option>
+                    <option value="Achird">Achird — Friendly</option>
+                    <option value="Zubenelgenubi">Zubenelgenubi — Casual</option>
+                    <option value="Vindemiatrix">Vindemiatrix — Gentle</option>
+                    <option value="Sadachbia">Sadachbia — Lively</option>
+                    <option value="Sadaltager">Sadaltager — Knowledgeable</option>
+                    <option value="Sulafat">Sulafat — Warm</option>
+                </select>
+                <p class="settingSubtext">Voice changes apply on the next call — a fresh session token is minted with the new voice locked in.</p>
+                <button id="voicePreviewBtn" class="voicePreviewBtn" type="button">▶ Preview Voice</button>
+                <span id="voicePreviewStatus" class="voicePreviewStatus"></span>
+            </div>
+
+            <div class="settingGroup">
+                <label>OPTIONAL: SIMLI PHOTOREAL VIDEO (OFF UNLESS YOU ADD A KEY)</label>
+                <label class="simliToggleRow"><input type="checkbox" id="simliToggle" checked> Use Simli lip-sync when a key is set</label>
+                <input id="simliKeyInput" type="password" class="textInput" placeholder="Simli API key (free at app.simli.com)" autocomplete="off">
+                <input id="simliFaceInput" type="text" class="textInput" placeholder="Face ID (optional — default face if blank)" autocomplete="off">
+                <p class="settingSubtext" id="simliStatus">Simli is a separate paid/free-tier video service and is NOT running right now. With no key, the avatar you see is the local Brice rig on this device. Free Simli plan: 50 min/month, template faces only. The key is stored only on this device.</p>
+            </div>
+
+            <div class="liveCallActions">
+                <button id="liveStartBtn" class="primarySaveButton" type="button">▶ Start Call</button>
+                <button id="liveEndBtn" class="dangerButton" type="button" disabled>■ End Call</button>
+            </div>
+
+            <details class="advancedSettingsDetails">
+                <summary>🎨 Customize Avatar</summary>
+                <div class="advancedSettingsBody">
+                    <div class="settingGroup">
+                        <label for="avatarStyleSelect">AVATAR PORTRAIT</label>
+                        <select id="avatarStyleSelect" class="selectInput">
+                            <option value="brice">Brice (neck tattoo portrait)</option>
+                            <option value="human">Real Human (photo preset)</option>
+                            <option value="illustrated">Illustrated Character (customizable)</option>
+                            <option value="custom">My Uploaded Portrait</option>
+                            <option value="logo">Brice Brain Logo</option>
+                        </select>
+                        <p class="settingSubtext">Drag the mouth or eyes right on the avatar to align them. Drag anywhere else to pan the portrait.</p>
+                        <div class="avatarUploadRow">
+                            <label class="secondaryButton avatarUploadBtn" for="avatarUploadInput">⬆ Upload Portrait</label>
+                            <input id="avatarUploadInput" type="file" accept="image/*" class="hidden">
+                            <button id="avatarRemoveCustomBtn" class="secondaryButton" type="button">Remove Upload</button>
+                        </div>
+                        <p class="settingSubtext" id="avatarUploadStatus"></p>
+                        <p class="settingSubtext" id="avatarVisemeLabel">Mouth: rest</p>
+                    </div>
+
+                    <div class="settingGroup">
+                        <label>ALIGN MOUTH &amp; EYES</label>
+                        <div class="avatarSliderGrid">
+                            <label>Mouth X <input id="avatarMouthX" type="range" min="15" max="85" step="1"><span id="avatarMouthXVal"></span></label>
+                            <label>Mouth Y <input id="avatarMouthY" type="range" min="20" max="95" step="1"><span id="avatarMouthYVal"></span></label>
+                            <label>Mouth Size <input id="avatarMouthScale" type="range" min="40" max="220" step="1"><span id="avatarMouthScaleVal"></span></label>
+                            <label>Eye X <input id="avatarEyeX" type="range" min="15" max="85" step="1"><span id="avatarEyeXVal"></span></label>
+                            <label>Eye Y <input id="avatarEyeY" type="range" min="10" max="85" step="1"><span id="avatarEyeYVal"></span></label>
+                            <label>Eye Size <input id="avatarEyeScale" type="range" min="40" max="220" step="1"><span id="avatarEyeScaleVal"></span></label>
+                            <label>Eye Spacing <input id="avatarEyeSpacing" type="range" min="80" max="300" step="1"><span id="avatarEyeSpacingVal"></span></label>
+                            <label>Portrait Zoom <input id="avatarPortraitZoom" type="range" min="80" max="240" step="1"><span id="avatarPortraitZoomVal"></span></label>
+                        </div>
+                        <div class="avatarToggleGrid">
+                            <label class="liveToggleRow"><input id="avatarGuidesToggle" type="checkbox"><span>Show alignment guides</span></label>
+                            <label class="liveToggleRow"><input id="avatarMouthToggle" type="checkbox" checked><span>Animated mouth overlay</span></label>
+                            <label class="liveToggleRow"><input id="avatarDrawEyesToggle" type="checkbox"><span>Draw cartoon eyes (for art without eyes)</span></label>
+                            <label class="liveToggleRow"><span>Lip color</span><input id="avatarLipColor" type="color" value="#9a5a4e"></label>
+                        </div>
+                        <button id="avatarCalibResetBtn" class="secondaryButton" type="button">Reset Alignment</button>
+                    </div>
+
+                    <div class="settingGroup">
+                        <label>SKIN TONE (ILLUSTRATED)</label>
+                        <div id="skinSwatches" class="avatarSwatchRow"></div>
+                    </div>
+                    <div class="settingGridRow">
+                        <div class="settingGroup">
+                            <label for="hairStyleSelect">HAIR STYLE</label>
+                            <select id="hairStyleSelect" class="selectInput">
+                                <option value="none">None / Bald</option>
+                                <option value="flat">Flat Top</option>
+                                <option value="mohawk">Mohawk</option>
+                                <option value="mullet">Mullet</option>
+                            </select>
+                        </div>
+                        <div class="settingGroup">
+                            <label for="glassesSelect">GLASSES</label>
+                            <select id="glassesSelect" class="selectInput">
+                                <option value="none">None</option>
+                                <option value="round">Round</option>
+                                <option value="square">Square</option>
+                                <option value="seventies">Thick 70s Frames</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="settingGroup">
+                        <label for="facialHairSelect">FACIAL HAIR</label>
+                        <select id="facialHairSelect" class="selectInput">
+                            <option value="none">None</option>
+                            <option value="toothbrush">Toothbrush Mustache</option>
+                            <option value="mustache">Mustache</option>
+                            <option value="beard">Beard</option>
+                        </select>
+                    </div>
+                    <div class="settingGroup">
+                        <label>HAIR COLOR</label>
+                        <div id="hairColorSwatches" class="avatarSwatchRow"></div>
+                    </div>
+                    <div class="settingGroup">
+                        <label>SHIRT COLOR</label>
+                        <div id="shirtSwatches" class="avatarSwatchRow"></div>
+                    </div>
+                    <div class="settingGroup">
+                        <label>BACKGROUND COLOR</label>
+                        <div id="bgSwatches" class="avatarSwatchRow"></div>
+                    </div>
+                    <div class="settingGroup">
+                        <label for="expressionSelect">REST EXPRESSION</label>
+                        <select id="expressionSelect" class="selectInput">
+                            <option value="flat">Flat / Deadpan</option>
+                            <option value="grin">Grin</option>
+                        </select>
+                    </div>
+                    <div class="modalActionsFooter">
+                        <button id="avatarLuxBtn" class="secondaryButton" type="button">⭐ Make Him Lux</button>
+                        <button id="avatarResetBtn" class="secondaryButton" type="button">Reset Avatar</button>
+                    </div>
+                </div>
+            </details>
+        </div>
+    </div>
+</div>
+
+<!-- ================= PERSONALIZATION SETTINGS MODAL ================= -->
 <div id="settingsModal" class="modalOverlay hidden">
     <div class="modalContent settingsModalContent">
         <div class="modalHeader">
@@ -418,29 +589,13 @@
     </div>
 </div>
 
-<!-- ================= BRICE MAKES IT TALK MODAL ================= -->
-<div id="makesItTalkModal" class="modalOverlay hidden">
-    <div class="modalContent">
-        <div class="modalHeader">
-            <h3>🎬 BRICE MAKES IT TALK</h3>
-            <button id="closeMakesItTalkModal" class="iconButton" type="button">✕</button>
-        </div>
-        <div class="modalBody">
-            <p class="settingSubtext">Photo to Video (Wan 2.2) and Sing — turn a photo into a talking clip, or make them sing to a song. Same tool, new name.</p>
-            <p id="makesItTalkStatus" class="settingSubtext">Checking…</p>
-            <div class="modalActionsFooter">
-                <button id="makesItTalkOpenBtn" class="primarySaveButton" type="button">▶ Open the Video Tool</button>
-            </div>
-            <p class="settingSubtext">Free Colab backend dies when idle — no page can restart it by itself. When it's down, say "relaunch" and this button works again after.</p>
-        </div>
-    </div>
-</div>
-
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 <script src="script.js"></script>
-<script src="video-launcher.js"></script>
+<script src="avatar-brice-data.js"></script>
+<script src="avatar-rig.js"></script>
+<script src="live.js"></script>
 <script>
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
