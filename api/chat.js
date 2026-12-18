@@ -1,3 +1,5 @@
+import { guard } from "./_guard.js";
+
 export default async function handler(req, res) {
   if (req.method !== "POST") {
     return res.status(405).json({
@@ -7,9 +9,22 @@ export default async function handler(req, res) {
     });
   }
 
+  if (!guard(req, res, { route: "chat", limit: 40, windowMs: 60000 })) return;
+
   try {
-    const { messages, model = "gemini-3.5-flash-lite", systemInstruction, customApiKey } = req.body;
-    const targetModel = (!model || model === "gemini-2.5-flash" || model === "gpt-4o") ? "gemini-3.5-flash-lite" : model;
+    const { messages, model = "gemini-3.5-flash-lite", systemInstruction, customApiKey } = req.body || {};
+    if (!Array.isArray(messages) || !messages.length || messages.length > 60) {
+      return res.status(400).json({ error: { message: "messages must be a non-empty array (max 60)." } });
+    }
+    const totalChars = messages.reduce((n, m) => n + JSON.stringify(m.content || "").length, 0);
+    if (totalChars > 400000) {
+      return res.status(413).json({ error: { message: "Conversation too large. Start a new chat." } });
+    }
+    if (systemInstruction && String(systemInstruction).length > 30000) {
+      return res.status(413).json({ error: { message: "System instruction too large." } });
+    }
+    const ALLOWED_MODELS = ["gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-2.5-flash-lite"];
+    const targetModel = ALLOWED_MODELS.includes(model) ? model : "gemini-3.5-flash-lite";
 
     // Key order: the user's own key from Settings first (their choice),
     // then the server key from Vercel secrets. If one key is rejected as
@@ -83,11 +98,12 @@ export default async function handler(req, res) {
         const timer = setTimeout(() => controller.abort(), 25000);
         try {
           const response = await fetch(
-            `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${apiKey}`,
+            `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent`,
             {
               method: "POST",
               headers: {
-                "Content-Type": "application/json"
+                "Content-Type": "application/json",
+                "x-goog-api-key": apiKey
               },
               body: JSON.stringify(payload),
               signal: controller.signal

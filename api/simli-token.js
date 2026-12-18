@@ -7,12 +7,16 @@
 // Mirrors the key handling of api/live-token.js.
 // =====================================================
 
+import { guard } from "./_guard.js";
+
 const DEFAULT_FACE_ID = "14c60d62-6ebf-424d-b626-1f4f91c33b04"; // Simli's default Trinity-2 face
 
 export default async function handler(req, res) {
   if (req.method !== "POST") {
     return res.status(405).json({ error: { message: "Method not allowed" } });
   }
+
+  if (!guard(req, res, { route: "simli-token", limit: 12, windowMs: 60000 })) return;
 
   try {
     const { apiKey: userKey, faceId } = req.body || {};

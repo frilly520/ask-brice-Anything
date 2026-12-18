@@ -5,6 +5,8 @@
 // the browser. Mirrors the style of api/chat.js.
 // =====================================================
 
+import { guard } from "./_guard.js";
+
 const LIVE_MODEL = "gemini-3.8-live";
 
 // All 30 Gemini Live prebuilt voices offered in the Live
@@ -28,6 +30,8 @@ export default async function handler(req, res) {
       }
     });
   }
+
+  if (!guard(req, res, { route: "live-token", limit: 12, windowMs: 60000 })) return;
 
   try {
     const { voiceName, customApiKey } = req.body || {};

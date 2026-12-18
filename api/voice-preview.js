@@ -8,6 +8,8 @@
 // server GEMINI_API_KEY.
 // =====================================================
 
+import { guard } from "./_guard.js";
+
 const TTS_MODEL = "gemini-2.5-flash-preview-tts";
 const SAMPLE_TEXT = "Hey, I'm Brice. Ask me anything — I'll figure that shit out.";
 
@@ -25,6 +27,8 @@ export default async function handler(req, res) {
   if (req.method !== "POST") {
     return res.status(405).json({ error: { message: "Method not allowed" } });
   }
+
+  if (!guard(req, res, { route: "voice-preview", limit: 20, windowMs: 60000 })) return;
 
   try {
     const { voiceName, customApiKey } = req.body || {};
