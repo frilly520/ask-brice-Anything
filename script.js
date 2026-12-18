@@ -782,7 +782,7 @@ function appendMessageDOM(msg) {
             ${contentHtml}
             <div class="messageFooter">
                 <span>${timeFormatted}</span>
-                ${sender === "assistant" && !isError ? `<button class="copyBtn" type="button">Copy</button>` : ""}
+                ${sender === "assistant" && !isError ? `<button class="copyBtn" type="button">Copy</button><button class="regenBtn" type="button">↻ Regenerate</button>` : ""}
             </div>
         </div>
     `;
@@ -813,6 +813,15 @@ function appendMessageDOM(msg) {
             });
         }
     }
+    const regenBtn = row.querySelector(".regenBtn");
+    if (regenBtn) regenBtn.addEventListener("click", () => {
+        if (!currentChat) return;
+        while (currentChat.messages.length && currentChat.messages[currentChat.messages.length - 1].sender === "assistant") {
+            currentChat.messages.pop();
+        }
+        saveChats(); renderChatWindow();
+        handleSendMessage(true);
+    });
     row.querySelectorAll(".copyCodeBtn").forEach((btn) => {
         btn.addEventListener("click", () => {
             const code = btn.closest(".codeBlock")?.querySelector("code")?.textContent || "";
@@ -860,15 +869,17 @@ function bindStarterCards() {
 }
 
 /* ================= SEND MESSAGE & API CALL ================= */
-async function handleSendMessage() {
+let currentAbort = null;
+async function handleSendMessage(isRegenerate = false) {
     if (!promptInput) return;
 
-    const rawText = promptInput.value.trim();
-    const attachedImg = selectedImageBase64;
-    const attachedFileText = selectedFileContent;
-    const attachedFileLabel = selectedFileName;
+    const rawText = isRegenerate ? "" : promptInput.value.trim();
+    const attachedImg = isRegenerate ? null : selectedImageBase64;
+    const attachedFileText = isRegenerate ? null : selectedFileContent;
+    const attachedFileLabel = isRegenerate ? null : selectedFileName;
 
-    if (!rawText && !attachedImg && !attachedFileText) return;
+    if (!isRegenerate && !rawText && !attachedImg && !attachedFileText) return;
+    if (isRegenerate && (!currentChat || !currentChat.messages.length)) return;
 
     // Immediately clear input box and reset height so bottom bar stays clean
     promptInput.value = "";
@@ -881,24 +892,25 @@ async function handleSendMessage() {
     if (!currentChat) createNewChatThread();
 
     // Update conversation title on first message
-    if (currentChat.messages.length === 0) {
+    if (!isRegenerate && currentChat.messages.length === 0) {
         const titleSeed = rawText || attachedFileLabel || "Image Analysis";
         currentChat.title = titleSeed.length > 26 ? titleSeed.substring(0, 24) + "..." : titleSeed;
     }
 
-    const userMsg = {
-        sender: "user",
-        text: rawText,
-        imageBase64: attachedImg,
-        fileName: attachedFileLabel || null,
-        fileContent: attachedFileText || null,
-        timestamp: Date.now()
-    };
-
-    currentChat.messages.push(userMsg);
-    saveChats();
-    renderHistoryList();
-    appendMessageDOM(userMsg);
+    if (!isRegenerate) {
+        const userMsg = {
+            sender: "user",
+            text: rawText,
+            imageBase64: attachedImg,
+            fileName: attachedFileLabel || null,
+            fileContent: attachedFileText || null,
+            timestamp: Date.now()
+        };
+        currentChat.messages.push(userMsg);
+        saveChats();
+        renderHistoryList();
+        appendMessageDOM(userMsg);
+    }
 
     // Show thinking indicator
     if (thinkingLabel) thinkingLabel.textContent = getRandomThinking();
@@ -924,8 +936,11 @@ async function handleSendMessage() {
         };
     });
 
+    currentAbort = new AbortController();
+    if (sendBtn) { sendBtn.textContent = "■"; sendBtn.title = "Stop"; }
     try {
         const response = await fetch("/api/chat", {
+            signal: currentAbort.signal,
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
@@ -992,6 +1007,7 @@ async function handleSendMessage() {
 
     } catch (err) {
         if (typingIndicator) typingIndicator.classList.add("hidden");
+        if (err && err.name === "AbortError") { renderChatWindow(); return; }
         const friendly = (err instanceof TypeError)
             ? "Connection failed — the server didn't answer in time. Check your connection and try again."
             : err.message;
@@ -1005,6 +1021,9 @@ async function handleSendMessage() {
         currentChat.messages.push(errorMsg);
         saveChats();
         appendMessageDOM(errorMsg);
+    } finally {
+        currentAbort = null;
+        if (sendBtn) { sendBtn.innerHTML = sendBtn.dataset.icon || "➤"; sendBtn.title = "Send Message"; }
     }
 }
 
@@ -1102,17 +1121,19 @@ function toggleSpeechRecognition() {
 
     speechRecognizer = new SpeechRecognition();
     speechRecognizer.continuous = false;
-    speechRecognizer.interimResults = false;
+    speechRecognizer.interimResults = true;
 
     speechRecognizer.onstart = () => {
         isListening = true;
         if (micBtn) micBtn.classList.add("listening");
     };
 
+    let dictationBase = promptInput ? promptInput.value : "";
     speechRecognizer.onresult = (event) => {
-        const transcript = event.results[0][0].transcript;
+        let transcript = "";
+        for (const result of event.results) transcript += result[0].transcript;
         if (promptInput) {
-            promptInput.value = promptInput.value ? promptInput.value + " " + transcript : transcript;
+            promptInput.value = (dictationBase ? dictationBase + " " : "") + transcript;
             autoResizeTextarea();
         }
     };
@@ -1353,7 +1374,13 @@ function setupEventListeners() {
     }
 
     // Send & Input Box
-    if (sendBtn) sendBtn.addEventListener("click", handleSendMessage);
+    if (sendBtn) {
+        sendBtn.dataset.icon = sendBtn.innerHTML;
+        sendBtn.addEventListener("click", () => {
+            if (currentAbort) { currentAbort.abort(); return; }
+            handleSendMessage();
+        });
+    }
     if (micBtn) micBtn.addEventListener("click", toggleSpeechRecognition);
 
     if (promptInput) {

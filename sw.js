@@ -1,10 +1,9 @@
-const CACHE_NAME = 'ask-brice-v20';
+const CACHE_NAME = 'ask-brice-v21';
 const ASSETS = [
   '/',
   '/index.html',
   '/style.css',
   '/script.js',
-  '/video-url.json',
   '/manifest.json',
   '/icons/icon-192.png',
   '/icons/icon-512.png',
