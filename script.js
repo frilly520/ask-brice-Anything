@@ -713,8 +713,9 @@ function appendMessageDOM(msg) {
 
     let contentHtml = "";
 
-    if (imageBase64) {
-        contentHtml += `<img src="${imageBase64}" class="messageImage" alt="Attached image">`;
+    const safeImage = (typeof imageBase64 === "string" && /^data:image\/(png|jpe?g|gif|webp);base64,[A-Za-z0-9+/=]+$/.test(imageBase64)) ? imageBase64 : null;
+    if (safeImage) {
+        contentHtml += `<img src="${safeImage}" class="messageImage" alt="Attached image">`;
     }
 
     if (fileName) {
@@ -722,7 +723,9 @@ function appendMessageDOM(msg) {
     }
 
     if (text) {
-        contentHtml += `<div class="messageText" style="white-space: pre-wrap;">${escapeHtml(text)}</div>`;
+        contentHtml += sender === "assistant" && !isError
+            ? `<div class="messageText mdBody">${renderMarkdown(text)}</div>`
+            : `<div class="messageText" style="white-space: pre-wrap;">${escapeHtml(text)}</div>`;
     }
 
     row.innerHTML = `
@@ -747,15 +750,29 @@ function appendMessageDOM(msg) {
         }
     }
 
-    if (imageBase64) {
+    if (safeImage) {
         const imgEl = row.querySelector(".messageImage");
         if (imgEl) {
             imgEl.addEventListener("click", () => {
                 const win = window.open("");
-                if (win) win.document.write(`<body style="margin:0;background:#000;display:flex;align-items:center;justify-content:center;"><img src="${imageBase64}" style="max-width:100%;max-height:100vh;"/></body>`);
+                if (win) {
+                    const img = win.document.createElement("img");
+                    img.src = safeImage;
+                    img.style.cssText = "max-width:100%;max-height:100vh;";
+                    win.document.body.style.cssText = "margin:0;background:#000;display:flex;align-items:center;justify-content:center;";
+                    win.document.body.appendChild(img);
+                }
             });
         }
     }
+    row.querySelectorAll(".copyCodeBtn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+            const code = btn.closest(".codeBlock")?.querySelector("code")?.textContent || "";
+            navigator.clipboard.writeText(code);
+            btn.textContent = "Copied!";
+            setTimeout(() => { btn.textContent = "Copy"; }, 1500);
+        });
+    });
 
     chatWindow.appendChild(row);
     scrollToBottom();
@@ -1125,6 +1142,51 @@ function autoResizeTextarea() {
     const h = Math.min(promptInput.scrollHeight, 120);
     promptInput.style.height = h + "px";
     promptInput.style.overflowY = h >= 120 ? "auto" : "hidden";
+}
+
+/* ================= MARKDOWN (escape-first, no libs) ================= */
+// Renders assistant replies: code blocks, inline code, bold/italic,
+// headings, lists, blockquotes, hr, http(s) links. Input is HTML-escaped
+// BEFORE any markup is generated, so model output can never inject HTML.
+function renderMarkdown(text) {
+    const codeBlocks = [];
+    let src = String(text || "").replace(/```(\w*)\n?([\s\S]*?)```/g, (m, lang, code) => {
+        codeBlocks.push({ lang, code: code.replace(/\n$/, "") });
+        return "\u0000CODE" + (codeBlocks.length - 1) + "\u0000";
+    });
+    src = escapeHtml(src);
+    const inline = (t) => t
+        .replace(/`([^`\n]+)`/g, "<code>$1</code>")
+        .replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>")
+        .replace(/(^|[^*])\*([^\s*][^*\n]*?)\*/g, "$1<em>$2</em>")
+        .replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g,
+            '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
+    const lines = src.split("\n");
+    const out = [];
+    let listType = null;
+    const closeList = () => { if (listType) { out.push(listType === "ul" ? "</ul>" : "</ol>"); listType = null; } };
+    for (const rawLine of lines) {
+        const line = rawLine;
+        const codeMatch = line.trim().match(/^\u0000CODE(\d+)\u0000$/);
+        if (codeMatch) {
+            closeList();
+            const b = codeBlocks[Number(codeMatch[1])];
+            out.push(`<div class="codeBlock"><div class="codeBlockBar"><span>${escapeHtml(b.lang || "code")}</span><button class="copyCodeBtn" type="button">Copy</button></div><pre><code>${escapeHtml(b.code)}</code></pre></div>`);
+            continue;
+        }
+        const heading = line.match(/^(#{1,4})\s+(.*)$/);
+        const ul = line.match(/^\s*[-*]\s+(.*)$/);
+        const ol = line.match(/^\s*\d+[.)]\s+(.*)$/);
+        if (heading) { closeList(); const n = heading[1].length + 2; out.push(`<h${n} class="mdH">${inline(heading[2])}</h${n}>`); }
+        else if (/^\s*(-{3,}|\*{3,})\s*$/.test(line)) { closeList(); out.push("<hr class=\"mdHr\">"); }
+        else if (ul) { if (listType !== "ul") { closeList(); out.push("<ul class=\"mdList\">"); listType = "ul"; } out.push(`<li>${inline(ul[1])}</li>`); }
+        else if (ol) { if (listType !== "ol") { closeList(); out.push("<ol class=\"mdList\">"); listType = "ol"; } out.push(`<li>${inline(ol[1])}</li>`); }
+        else if (/^&gt;\s?/.test(line)) { closeList(); out.push(`<blockquote class="mdQuote">${inline(line.replace(/^&gt;\s?/, ""))}</blockquote>`); }
+        else if (line.trim() === "") { closeList(); }
+        else { closeList(); out.push(`<p class="mdP">${inline(line)}</p>`); }
+    }
+    closeList();
+    return out.join("");
 }
 
 function escapeHtml(text) {
