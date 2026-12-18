@@ -317,10 +317,53 @@ function populateSettingsForm() {
     if (responseFormatSelect) responseFormatSelect.value = userSettings.responseFormat;
     if (apiKeyInput) apiKeyInput.value = userSettings.customApiKey;
     if (googleClientIdInput) googleClientIdInput.value = userSettings.googleClientId;
+    const memInput = document.getElementById("memoryProfileInput");
+    if (memInput) memInput.value = loadMemoryProfile().text || "";
 }
 
 function saveSettingsToStorage() {
     localStorage.setItem(STORAGE_SETTINGS_KEY, JSON.stringify(userSettings));
+}
+
+/* ================= MEMORY PROFILE ================= */
+const MEMORY_KEY = "askbrice_memory_profile";
+function loadMemoryProfile() {
+    try { return JSON.parse(localStorage.getItem(MEMORY_KEY) || "null") || { text: "", summarizedUpTo: 0 }; }
+    catch { return { text: "", summarizedUpTo: 0 }; }
+}
+function saveMemoryProfile(profile) {
+    try { localStorage.setItem(MEMORY_KEY, JSON.stringify(profile)); } catch {}
+}
+let memorySummarizing = false;
+// Every ~12 new user messages across all chats, fold them into the profile.
+async function maybeUpdateMemoryProfile() {
+    if (memorySummarizing) return;
+    const allUser = [];
+    (chats || []).forEach(c => (c.messages || []).forEach(m => {
+        if (m.sender === "user" && m.text) allUser.push(m.text);
+    }));
+    const profile = loadMemoryProfile();
+    const fresh = allUser.slice(profile.summarizedUpTo || 0);
+    if (fresh.length < 12) return;
+    memorySummarizing = true;
+    try {
+        const resp = await fetch("/api/chat", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                messages: [{ role: "user", content:
+                    "Update this memory profile about the user. Keep durable facts only: name, projects, preferences, constraints, people, ongoing situations. Drop small talk and one-off questions. Max 1200 characters, plain bullet lines, no preamble.\n\nCURRENT PROFILE:\n" +
+                    (profile.text || "(empty)") + "\n\nNEW USER MESSAGES:\n" + fresh.slice(-40).join("\n---\n").slice(0, 8000) }],
+                customApiKey: userSettings.customApiKey
+            })
+        });
+        const data = await resp.json();
+        const text = data.choices?.message?.content?.trim();
+        if (resp.ok && text) {
+            saveMemoryProfile({ text: text.slice(0, 2000), summarizedUpTo: allUser.length, updatedAt: Date.now() });
+        }
+    } catch { /* memory is best-effort, never block chat */ }
+    memorySummarizing = false;
 }
 
 function buildEffectiveSystemInstruction() {
@@ -341,6 +384,11 @@ function buildEffectiveSystemInstruction() {
 
     if (userSettings.customSystemInstructions && userSettings.customSystemInstructions.trim()) {
         parts.push(`Additional user personalization instructions: ${userSettings.customSystemInstructions.trim()}`);
+    }
+
+    const memoryText = loadMemoryProfile().text;
+    if (memoryText && memoryText.trim()) {
+        parts.push(`What you remember about the user from past conversations (use naturally, don't recite):\n${memoryText.trim()}`);
     }
 
     if (currentChat && currentChat.contextNote && currentChat.contextNote.trim()) {
@@ -927,6 +975,7 @@ async function handleSendMessage() {
             currentChat.messages.push(botMsg);
             saveChats();
             renderChatWindow();
+            maybeUpdateMemoryProfile();
         } else {
             const data = await response.json();
             if (!response.ok) {
@@ -938,6 +987,7 @@ async function handleSendMessage() {
             currentChat.messages.push(botMsg);
             saveChats();
             appendMessageDOM(botMsg);
+            maybeUpdateMemoryProfile();
         }
 
     } catch (err) {
@@ -1340,6 +1390,12 @@ function setupEventListeners() {
             userSettings.responseFormat = responseFormatSelect?.value || "AUTO";
             userSettings.customApiKey = (apiKeyInput?.value || "").trim();
             userSettings.googleClientId = (googleClientIdInput?.value || "").trim();
+            const memInput = document.getElementById("memoryProfileInput");
+            if (memInput) {
+                const prof = loadMemoryProfile();
+                prof.text = memInput.value.trim().slice(0, 2000);
+                saveMemoryProfile(prof);
+            }
             saveSettingsToStorage();
             renderChatWindow();
             initGoogleIdentityIfConfigured();
@@ -1348,6 +1404,14 @@ function setupEventListeners() {
     }
 
     if (clearAllBtn) clearAllBtn.addEventListener("click", clearAllLocalData);
+    const clearMemoryBtn = document.getElementById("clearMemoryBtn");
+    if (clearMemoryBtn) clearMemoryBtn.addEventListener("click", () => {
+        const allUser = [];
+        (chats || []).forEach(c => (c.messages || []).forEach(m => { if (m.sender === "user" && m.text) allUser.push(m.text); }));
+        saveMemoryProfile({ text: "", summarizedUpTo: allUser.length, updatedAt: Date.now() });
+        const memInput = document.getElementById("memoryProfileInput");
+        if (memInput) memInput.value = "";
+    });
 
     // Google Sign-In & Sign-Out
     if (googleSignInBtn) googleSignInBtn.addEventListener("click", triggerGoogleSignInFlow);

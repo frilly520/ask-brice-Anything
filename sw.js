@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ask-brice-v19';
+const CACHE_NAME = 'ask-brice-v20';
 const ASSETS = [
   '/',
   '/index.html',
